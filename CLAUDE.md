@@ -41,6 +41,7 @@ Item state: `scanV === 3` read, `confirmed`, `rebuilt`, `draft`.
 - Colour is measured in lightness, strength and hue (`lch`), not guessed from names. `pairColor` rewards contrast, blue with warm neutrals and related hues, and punishes near-misses such as navy with black. `echo` finds a print colour repeated elsewhere.
 - `wishes` reads the "Anything else?" box, loves and avoids before the cut to 24. `taste` learns from votes, favourites and worn outfits per piece and pair.
 - `personal` uses the Me tab analysis: `colorHexes`, `contrast` and `fitScores`. Names the owner edits by hand win.
+- The **Old** button sets `old` on an item. `judge` holds it back in about 4 picks out of 5 (2 points off, and Sonnet is told to avoid it), so it appears less often rather than never.
 - `weatherNeeds(occ)` uses the temperature for the hours the outfit is worn.
 - Shoes never count as patterned: the Sambas are tagged striped, which used to block every printed top.
 

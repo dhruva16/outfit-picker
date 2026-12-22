@@ -685,14 +685,15 @@ const itemsArr = () => [...S.items.values()];
 const ready = () => itemsArr().filter(i => i.tagged && i.category && !i.inLaundry);
 function renderChips(){
   const all = itemsArr(), c = $("#chips"); c.replaceChildren();
-  const opts = [["all","All "+all.length], ...CATS.map(k=>[k, CAT_LABEL[k]+" "+all.filter(i=>i.category===k).length]), ["untagged","Needs a type "+all.filter(i=>!i.category).length], ["laundry","In the wash "+all.filter(i=>i.inLaundry).length]];
-  for (const [k,l] of opts){ if ((k==="untagged"||k==="laundry") && l.endsWith(" 0")) continue;
+  const opts = [["all","All "+all.length], ...CATS.map(k=>[k, CAT_LABEL[k]+" "+all.filter(i=>i.category===k).length]), ["untagged","Needs a type "+all.filter(i=>!i.category).length], ["old","Old "+all.filter(i=>i.old).length], ["laundry","In the wash "+all.filter(i=>i.inLaundry).length]];
+  for (const [k,l] of opts){ if (["untagged","laundry","old"].includes(k) && l.endsWith(" 0")) continue;
     c.append(el("button",{class:"chip","aria-pressed":String(S.filter===k),onclick:()=>{S.filter=k;renderCloset();},text:l})); }
 }
 function renderCloset(){
   renderChips(); renderPhotoTools(); renderReview();
   let list = itemsArr().sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
   if (S.filter==="untagged") list = list.filter(i=>!i.category);
+  else if (S.filter==="old") list = list.filter(i=>i.old);
   else if (S.filter==="laundry") list = list.filter(i=>i.inLaundry);
   else if (S.filter!=="all") list = list.filter(i=>i.category===S.filter);
   const g = $("#grid"); g.replaceChildren();
@@ -702,7 +703,7 @@ function renderCloset(){
     g.append(el("button",{class:"tag"+(it.inLaundry?" wash":""),onclick:()=>openItem(it.id),"aria-label":it.name},
       el("div",{class:"pic"}, el("img",{src:imgOf(it),alt:"",loading:"lazy",class:isCut(it)?null:"raw"})),
       el("div",{class:"nm",text:it.name}),
-      el("div",{class:"meta"}, el("span",{class:"sw",style:`background:${it.colorHex||"#888"}`}), it.category ? (it.subtype||it.category) + (hasSleeves(it) && SLEEVE_LABEL[sleevesOf(it)] ? " · " + SLEEVE_LABEL[sleevesOf(it)] : "") : "No type yet", it.inLaundry ? " · in the wash" : ""),
+      el("div",{class:"meta"}, el("span",{class:"sw",style:`background:${it.colorHex||"#888"}`}), it.category ? (it.subtype||it.category) + (hasSleeves(it) && SLEEVE_LABEL[sleevesOf(it)] ? " · " + SLEEVE_LABEL[sleevesOf(it)] : "") : "No type yet", it.inLaundry ? " · in the wash" : "", it.old ? " · old" : ""),
       toCheck(it) ? el("div",{}, el("span",{class:"badge",text:"Check details"})) : it.draft ? el("div",{}, el("span",{class:"badge quiet",text:"New photo to review"})) : null
     ));
   }
@@ -784,6 +785,7 @@ function openItem(id, opts={}){
         el("button",{class:"btn primary",onclick:saveForm,text: checking ? "Looks right" : "Save changes"}),
         checking && queue && queue.length > 1 ? el("button",{class:"btn ghost",onclick:()=>next(true),text:"Skip"}) : null,
         checking ? null : el("button",{class:"btn ghost",onclick:()=>save({inLaundry:!it.inLaundry}),text: it.inLaundry ? "Back from the wash" : "In the wash"}),
+        checking ? null : el("button",{class:"btn ghost",title:"Old clothes are picked much less often",onclick:()=>save({old:!it.old}),text: it.old ? "Not old" : "Old"}),
         el("button",{class:"btn ghost",onclick:closeSheet,text:"Close"}))),
     el("div",{id:"onlineZone"}),
     checking ? null : el("p",{class:"small muted",text:`Worn ${it.wearCount||0} times${it.lastWorn?", last on "+it.lastWorn:""}.`}),
@@ -1085,9 +1087,11 @@ function personal(){
   };
 }
 /* Everything that stays the same while scoring one list of outfits */
-function judge(occ, need, extra){
+function judge(occ, need, extra, items){
   const p = S.profile||{};
-  return {occ, need, me:personal(), liked:taste(), pref:String(p.fit||"").toLowerCase(),
+  // Old clothes sit out about 4 picks in 5, and compete normally the rest of the time.
+  const held = new Set(items.filter(i=>i.old && Math.random() < .8).map(i=>i.id));
+  return {occ, need, held, me:personal(), liked:taste(), pref:String(p.fit||"").toLowerCase(),
     wish:[...wishes(extra,3), ...wishes(p.love,.8), ...wishes(p.avoid,-4).map(w=>({...w,sign:-4}))]};
 }
 function scoreCombo(c, j){
@@ -1129,6 +1133,7 @@ function scoreCombo(c, j){
   // the person
   say(...me.face(body));
   for (const i of [c.top,c.bottom,c.dress].filter(Boolean)) { s += me.cut(i); if (j.pref && i.fit === j.pref) s += .15; }
+  s -= items.filter(i=>j.held.has(i.id)).length*2;
   s += wishScore(items, j.wish) + j.liked(items.map(i=>i.id));
 
   // the weather
@@ -1146,11 +1151,11 @@ function scoreCombo(c, j){
   return {s: s + Math.random()*.25, why: why.sort((a,b)=>b[0]-a[0]).slice(0,2).map(x=>x[1])};
 }
 const comboKey = c => [c.top,c.bottom,c.dress,c.shoes].filter(Boolean).map(i=>i.id).sort().join("_");
-function withLayers(c, items, need){
+function withLayers(c, items, need, held){
   const outs = items.filter(i=>i.category==="outerwear");
   if (!need.outer || !outs.length) return c;
   const f = comboItems(c).reduce((a,i)=>a+(i.formality||2),0)/comboItems(c).length, body = c.top||c.dress;
-  const rate = o => pairColor(o,body)[0] + (c.bottom ? pairColor(o,c.bottom)[0]*.6 : 0) - Math.abs((o.formality||2)-f) - (daysAgo(o.lastWorn)<2 ? .6 : 0) + (need.t<15 ? (o.warmth||2)*.3 : 0);
+  const rate = o => pairColor(o,body)[0] + (c.bottom ? pairColor(o,c.bottom)[0]*.6 : 0) - Math.abs((o.formality||2)-f) - (daysAgo(o.lastWorn)<2 ? .6 : 0) - (held.has(o.id) ? 1.5 : 0) + (need.t<15 ? (o.warmth||2)*.3 : 0);
   return {...c, outer:outs.map(o=>[rate(o),o]).sort((a,b)=>b[0]-a[0])[0][1]};
 }
 /* Best first, but no single piece takes over the list, and a top and bottom appear once with their best shoes. */
@@ -1165,9 +1170,9 @@ function varied(list, n, topMax, bottomMax){
   return out;
 }
 function rankOutfits(items, occ, need, extra){
-  const j = judge(occ, need, extra);
+  const j = judge(occ, need, extra, items);
   const all = baseCombos(items).filter(compatible).map(c=>({c, ...scoreCombo(c,j)})).sort((a,b)=>b.s-a.s);
-  return varied(all, 24, 3, 7).map(x=>({...x, c:withLayers(x.c, items, need)}));
+  return varied(all, 24, 3, 7).map(x=>({...x, held:j.held, c:withLayers(x.c, items, need, j.held)}));
 }
 // Three to show without Claude: always different tops, and different bottoms unless that means a clearly worse outfit
 function topThree(ranked){
@@ -1225,13 +1230,14 @@ About the person:
 ${profileText()}
 
 Candidate outfits, scored for color, occasion, weather and fit, best first (pick from these only):
-${ranked.map((x,i)=>`#${i} (${x.s.toFixed(1)}): `+comboItems(x.c).map(p=>`${p.name} [${(p.colors||[]).join("/")} ${p.colorHex||""}, ${p.pattern}, ${p.fabric}${p.fit&&p.fit!=="n/a"?", "+p.fit+" fit":""}${p.sleeves&&p.sleeves!=="unsure"&&p.category==="top"?", "+p.sleeves+" sleeves":""}]`).join(" + ")+(x.why.length?` | ${x.why.join("; ")}`:"")).join("\n")}
+${ranked.map((x,i)=>`#${i} (${x.s.toFixed(1)}): `+comboItems(x.c).map(p=>`${p.name}${x.held.has(p.id)?" (OLD)":""} [${(p.colors||[]).join("/")} ${p.colorHex||""}, ${p.pattern}, ${p.fabric}${p.fit&&p.fit!=="n/a"?", "+p.fit+" fit":""}${p.sleeves&&p.sleeves!=="unsure"&&p.category==="top"?", "+p.sleeves+" sleeves":""}]`).join(" + ")+(x.why.length?` | ${x.why.join("; ")}`:"")).join("\n")}
 
 Accessories available (optional, at most one per outfit):
 ${accs.map(itemLine).join("\n")||"none"}
 
 Choose the best 3 for today, best first. Each must have a different top, use at least two different bottoms across the three unless the request rules that out, and they should feel like three different looks, not one look with small swaps.
 Judge like a stylist, not by the scores alone: do the main colors work together, is there one clear focus, does a print have calm pieces around it, do the shapes balance on this person, and does the color near the face suit their skin? Reject anything that looks accidental, such as almost-matching shades.
+Pieces marked OLD are worn out and being replaced: avoid them unless the request asks for one or nothing else works.
 In "why", name the actual colors or cut that make it work. Don't mention scores.
 Reply with only JSON: {"picks":[{"index":number,"accessoryId":string or null,"name":"a 2-5 word name for the look","why":"one or two sentences, plain and specific"}]}`;
   try {
