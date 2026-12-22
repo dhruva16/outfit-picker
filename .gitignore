@@ -1,0 +1,13 @@
+# personal data and settings: never commit
+.env
+data/
+logs/
+# installed parts
+node_modules/
+py/
+node/
+.deps
+.studio
+.studio-model
+.impeccable/hook.cache.json
+.DS_Store
