@@ -138,6 +138,10 @@ details summary{cursor:pointer;font:800 21px/1.15 var(--display);font-stretch:10
 .chips{display:flex;gap:7px;flex-wrap:wrap;margin:0 0 30px}
 .chip{border:0;background:var(--wash);border-radius:99px;padding:8px 15px;font-size:14.5px;cursor:pointer;font-weight:700;transition:background-color .2s}
 .chip:hover{background:var(--line)}
+#lookJacket:empty{display:none}
+#lookChips{margin-bottom:14px}
+#lookJacket .chip{background:none;box-shadow:inset 0 0 0 2px var(--ink)}
+#lookJacket .chip[aria-pressed="true"]{background:var(--ink)}
 .chip[aria-pressed="true"]{background:var(--ink);color:#fff}
 .lookgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(212px,1fr));gap:52px 20px;padding-top:16px}
 @media (max-width:560px){.lookgrid{grid-template-columns:1fr 1fr;gap:36px 12px}}
@@ -385,6 +389,7 @@ body:not(.open) :is(header.top,.band,main,.poster),body:not(.open) main::before{
       <button class="btn primary" id="lookPick">Pick one for me</button></div>
     <div class="chips" id="lookChips"></div>
     <div class="withpiece" id="lookPiece"></div>
+    <div class="chips" id="lookJacket" role="group" aria-label="Jacket"></div>
     <div class="lookgrid" id="lookGrid"></div>
     <div id="lookBuy"></div>
   </section>
@@ -548,7 +553,7 @@ $("#dateLbl").textContent = new Date().toLocaleDateString(undefined,{weekday:"lo
 const S = {
   db:null, assets:null, sample:null, downloads:null, uid:null,
   items:new Map(), itemsLoaded:false, profile:{}, profileLoaded:false,
-  history:[], favs:[], looks:[], lookFilter:"All", lookPiece:null, feedback:new Map(),
+  history:[], favs:[], looks:[], lookFilter:"All", lookPiece:null, lookJacket:null, feedback:new Map(),
   weather:null, jacket:"auto", rain:"auto",
   picks:[], pickIdx:0, filter:"all", canImages:false, canWeb:false, cleanup:false, studio:false, job:null
 };
@@ -1381,8 +1386,12 @@ const lookState = l => { const n = lookNeeds(l).length; return n ? `${n} to buy`
 const lookPieces = l => [...(l.itemIds||[]), ...(l.other||[]), ...(l.buy||[])];
 const looksWith = k => S.looks.filter(l=>lookPieces(l).includes(k));
 const pieceName = k => S.items.get(k)?.name || k.replace(/ \(.*\)$/,"");
-const shownLooks = () => S.lookPiece ? looksWith(S.lookPiece) : S.looks.filter(l => S.lookFilter==="All" || (S.lookFilter==="Ready to wear" ? !lookNeeds(l).length : l.group===S.lookFilter));
-function showLooksWith(k){ S.lookPiece = k; closeSheet(); if (location.hash !== "#looks") location.hash = "#looks"; renderLooks(); scrollTo(0,0); if (innerWidth < 700) $("#lookPiece").scrollIntoView(); $("#lookPiece button").focus({preventScroll:true}); }
+const hasJacket = l => l.jacket ?? ((l.itemIds||[]).some(i=>S.items.get(i)?.category==="outerwear") || (l.other||[]).some(n=>/jacket/i.test(n)));
+const isWarm = l => hasJacket(l) || [...(l.other||[]), ...(l.buy||[])].some(n=>/jumper|quarter zip/i.test(n));
+const groupLooks = () => S.lookPiece ? looksWith(S.lookPiece) : S.looks.filter(l => S.lookFilter==="All" || (S.lookFilter==="Ready to wear" ? !lookNeeds(l).length : l.group===S.lookFilter));
+// S.lookJacket: true, false, or null for both
+const shownLooks = () => groupLooks().filter(l => S.lookJacket===null || hasJacket(l)===S.lookJacket);
+function showLooksWith(k){ S.lookPiece = k; S.lookJacket = null; closeSheet(); if (location.hash !== "#looks") location.hash = "#looks"; renderLooks(); scrollTo(0,0); if (innerWidth < 700) $("#lookPiece").scrollIntoView(); $("#lookPiece button").focus({preventScroll:true}); }
 function renderLooks(){
   const chips = $("#lookChips"), grid = $("#lookGrid"), box = $("#lookBuy"); chips.replaceChildren(); grid.replaceChildren(); box.replaceChildren();
   $("#lookPick").hidden = !S.looks.length; renderWants();
@@ -1390,7 +1399,7 @@ function renderLooks(){
   if (S.lookPiece && !looksWith(S.lookPiece).length) S.lookPiece = null;
   if (!S.looks.length){ grid.append(el("p",{class:"muted",text:"No rendered outfits yet."})); return; }
   if (S.lookPiece){
-    const it = S.items.get(S.lookPiece), n = shownLooks().length;
+    const it = S.items.get(S.lookPiece), n = groupLooks().length;
     with_.append(it ? el("img",{src:imgOf(it),alt:""}) : el("i",{"aria-hidden":"true",style:`background:${nameHex(S.lookPiece)||"var(--wash)"}`}),
       el("div",{role:"status"}, el("b",{text:pieceName(S.lookPiece)}), el("span",{text:n===1 ? "Only in this outfit" : `In these ${n} outfits`})),
       el("button",{class:"btn small",onclick:()=>{ S.lookPiece = null; renderLooks(); },text:"Show all outfits"}));
@@ -1399,6 +1408,10 @@ function renderLooks(){
     const n = g==="All" ? S.looks.length : g==="Ready to wear" ? S.looks.filter(l=>!lookNeeds(l).length).length : S.looks.filter(l=>l.group===g).length;
     chips.append(el("button",{class:"chip","aria-pressed":String(!S.lookPiece && S.lookFilter===g),onclick:()=>{ S.lookPiece=null; S.lookFilter=g; renderLooks(); },text:`${g} ${n}`}));
   }
+  const inGroup = groupLooks(), on = inGroup.filter(hasJacket).length, jk = $("#lookJacket"); jk.replaceChildren();
+  if (!on || on===inGroup.length) S.lookJacket = null;
+  else for (const [v,t,n] of [[false,"Jacket off",inGroup.length-on],[true,"Jacket on",on]])
+    jk.append(el("button",{class:"chip","aria-pressed":String(S.lookJacket===v),onclick:()=>{ S.lookJacket = S.lookJacket===v ? null : v; renderLooks(); },text:`${t} ${n}`}));
   const list = shownLooks();
   if (!list.length) grid.append(el("p",{class:"muted",text:"Nothing here yet. Tick off what you've bought below."}));
   for (const l of list) grid.append(el("button",{class:"look",onclick:()=>openLook(l.id)}, poster(l), el("b",{text:l.name}), el("span",{text:`${l.group}, ${lookState(l).toLowerCase()}`})));
@@ -1480,8 +1493,8 @@ function sizeStage(){ const m = $("main"), r = $("#stageRow"); if (r.offsetHeigh
 new ResizeObserver(sizeStage).observe($("#stageRow"));
 // Outfits you can wear now, in the right weather: the winter ones when it's cold, the rest when it isn't
 function heroList(){
-  const cold = S.weather ? weatherNeeds(OCCASIONS.find(o=>o.id==="evening")).t < 16 : false, winter = l => /winter|coldest/i.test(l.group||"");
-  const all = S.looks.filter(l=>l.cut), fits = all.filter(l=>winter(l)===cold), ready = fits.filter(l=>!lookNeeds(l).length);
+  const cold = S.weather ? weatherNeeds(OCCASIONS.find(o=>o.id==="evening")).t < 16 : false;
+  const all = S.looks.filter(l=>l.cut), fits = all.filter(l=>isWarm(l)===cold), ready = fits.filter(l=>!lookNeeds(l).length);
   return ready.length ? ready : fits.length ? fits : all;
 }
 function renderHero(step){

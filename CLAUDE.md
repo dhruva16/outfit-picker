@@ -47,9 +47,11 @@ Item state: `scanV === 3` read, `confirmed`, `rebuilt`, `draft`.
 
 ## Rendered outfits (tab `#looks`)
 
-Docs in `data/users/local/looks/<id>`: `name`, `group`, `order`, `image` (asset), `cut` (the owner cut out, transparent webp), `itemIds`, `buy` and `other` (pieces by name), `tip`. Bought pieces are ticked in the profile's `bought` list. Tapping a piece in an outfit shows every outfit that uses it (`showLooksWith`); pieces without a closet id are matched by exact name, so spell them the same in every look. The app only shows them: the pictures were made outside it with FLUX.2 klein through mflux.
+Docs in `data/users/local/looks/<id>`: `name`, `group` (Clubbing, Going out or Beach), `jacket` (drives the Jacket on/off buttons), `order`, `image` (asset), `cut` (the owner cut out, transparent webp), `itemIds`, `buy` and `other` (pieces by name), `tip`. Bought pieces are ticked in the profile's `bought` list. Tapping a piece in an outfit shows every outfit that uses it (`showLooksWith`); pieces without a closet id are matched by exact name, so spell them the same in every look. The app only shows them: the pictures were made outside it with FLUX.2 klein through mflux.
 
 What worked: cut the owner out of a full-length photo onto plain grey at 768x1152, pass it as image 1 with each garment's clean photo after it, and ask to replace only the clothes and shoes. The model redraws and lightens the face, so paste the inner face from the real photo back, lined up and matched for exposure. These pictures are personal: never commit them.
+
+Batch drawing lives in `~/.outfit-picker/render-queue/`: `plan.py` writes `jobs.json` and `outfits.md`, `start.sh` draws (`render.py`) and adds each one to the app (`add.js`). Running `start.sh` again carries on where it stopped. Progress is in `render.log` and `add.log`; `added.json` lists what went in or was held back.
 
 `cut` comes from running the finished picture through `@imgly/background-removal-node` (run it from `~/.outfit-picker`), tightening the alpha and trimming to the figure. A look without `cut` still shows, as a plain rectangle, but never opens Today.
 
