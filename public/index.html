@@ -92,10 +92,11 @@ label.f input[type=color]{height:46px;padding:4px;cursor:pointer}
 .poster canvas{position:absolute;z-index:2;left:0;right:0;bottom:5%;margin:auto;width:auto;max-width:92%;height:101%;object-fit:contain;object-position:bottom;pointer-events:none;filter:drop-shadow(0 6px 10px rgba(23,32,92,.35))}
 .poster img{transition:transform .5s var(--out),opacity .18s}
 .poster img.faded{opacity:.3}
-.peek{position:fixed;z-index:200;display:none;gap:14px;align-items:center;width:max-content;max-width:min(340px,calc(100vw - 16px));padding:12px 18px 12px 12px;border-radius:22px;background:#fff;box-shadow:0 14px 40px rgba(23,32,92,.3);pointer-events:none}
+.peek{position:fixed;z-index:200;display:none;flex-direction:column;gap:14px;width:min(340px,56vw);padding:14px 14px 18px;border-radius:26px;background:#fff;box-shadow:0 14px 40px rgba(23,32,92,.3);pointer-events:none}
 .peek.on{display:flex}
-.peek :is(img,i){flex:none;width:96px;height:112px;object-fit:contain;border-radius:14px;background-color:var(--wash)}
-.peek b{display:block;font-size:17px;line-height:1.2;margin-bottom:4px}
+.peek :is(img,i){flex:none;width:100%;height:min(360px,46vh,60vw);object-fit:contain;padding:12px;border-radius:18px;background-color:var(--wash)}
+.peek div{padding:0 6px}
+.peek b{display:block;font-size:20px;line-height:1.2;margin-bottom:4px}
 .peek span{display:block;font-size:14px;line-height:1.35}
 .figure{position:absolute;inset:0;z-index:1;border:0;padding:0;background:none;cursor:pointer}
 #mainBoard.open{cursor:pointer}
@@ -951,7 +952,7 @@ function showPeek(key, x, y){
   if (peek.dataset.key !== key){ peek.dataset.key = key;
     peek.replaceChildren(pieceArt(key), el("div",{}, el("b",{text:pieceName(key)}), facts.length ? el("span",{text:facts.join(", ").replace(/^./,c=>c.toUpperCase())}) : null, el("span",{text:`${state}. In ${n_(looksWith(key).length,"outfit")}.`}))); }
   peek.classList.add("on"); const w = peek.offsetWidth, h = peek.offsetHeight;
-  peek.style.left = Math.max(8, x+22+w > innerWidth-8 ? x-22-w : x+22)+"px"; peek.style.top = Math.max(8,Math.min(innerHeight-h-8,y-h/2))+"px";
+  peek.style.left = Math.max(8, x+40+w > innerWidth-8 ? x-40-w : x+40)+"px"; peek.style.top = Math.max(8,Math.min(innerHeight-h-8,y-h/2))+"px";
 }
 const hidePeek = () => { peek.classList.remove("on"); peek.dataset.key = ""; };
 function peekable(img, l, touch){
