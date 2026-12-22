@@ -216,7 +216,7 @@ async function setTurn(key, turn, mirror) {
   if ((item.turn || 0) === turn && !!item.mirror === mirror) return;
   const uprightId = turn || mirror ? saveAsset(await photos.orient(fs.readFileSync(src), turn, mirror), "jpg") : null;
   const cur = db[key]; if (!cur) { dropAsset(uprightId); return; }
-  db[key] = { ...cur, turn, mirror, uprightId, cutoutId: null, useCutout: false, rebuilt: false }; persist();
+  db[key] = { ...cur, turn, mirror, uprightId, cutoutId: null, useCutout: false, rebuilt: false, fixNote: null }; persist();
   dropAsset(cur.uprightId); dropAsset(cur.cutoutId);
 }
 
@@ -252,7 +252,7 @@ function scanItem(key) {
     if (!mine.turn) await setTurn(key, Math.max(0, "ABCD".indexOf(str(r.upright_view, 1).toUpperCase())) * 90, r.mirrored === true);
     const cur = db[key]; if (!cur) return { ok: false };
     const first = !cur.tagged || !cur.category; // items tagged earlier keep their name, type, dressiness and warmth
-    const patch = { scan, scanV: SCAN_V, confirmed: false, rebuilt: false, detailsEdited: false, tagged: true };
+    const patch = { scan, scanV: SCAN_V, fixNote: null, confirmed: false, rebuilt: false, detailsEdited: false, tagged: true };
     const put = (k, v) => { if (v && !mine[k]) patch[k] = v; };
     if (first) {
       put("name", str(r.name || cur.name || "Item", 80));
@@ -289,41 +289,68 @@ async function cleanRealPhoto(item, dir) {
   return { r, pass: !!c && c.whole === true && c.clean === true, score: null, problems: c ? c.problems : "The check didn't run" };
 }
 
+// Turn a rejection into exact instructions for the image model: what it drew, and what it must draw instead.
+function correction(drawn, want, wantName, changes, colourWrong) {
+  const out = [];
+  if (colourWrong && drawn && want) {
+    const to = photos.hexLab(want);
+    out.push(`The main colour came out ${photos.colourName(drawn)} (${photos.labHex(drawn)}). It must be ${wantName || photos.colourName(to)} (${want}), which is ${photos.colourChange(drawn, to)}. Match that shade exactly and do not go past it.`);
+  }
+  for (const c of changes) out.push(`${c.part}: it was drawn as ${c.now}; it must be ${c.should_be}.`);
+  return out.join(" ").slice(0, 900);
+}
+
 async function rebuildPhoto(item, dir) {
   if (!studio.available()) throw err("no_studio", "Photo studio isn't installed");
   const own = ownPhoto(item), f = studio.facts(item), plain = /^(solid|textured)$/.test(f.pattern);
+  const ownerSet = !!(item.edited || {}).colorHex; // a colour set by hand is never second-guessed
   const input = path.join(dir, "in.jpg");
   await sharp(own).resize({ width: 1024, height: 1024, fit: "inside" }).jpeg({ quality: 92 }).toFile(input);
-  let best = null, note = "";
+  const calm = async hex => hex && !ownerSet ? photos.calmColour(hex, own) : hex;
+  let best = null, want = await calm(f.colour.hex), wantName = f.colour.name, note = item.fixNote || "";
   for (let attempt = 1; attempt <= 3; attempt++) {
     const out = path.join(dir, `out-${attempt}.png`);
-    await studio.generate({ input, output: out, ...studio.promptFor(item, note), seed: Math.floor(Math.random() * 1e9) });
+    await studio.generate({ input, output: out, ...studio.promptFor({ ...item, colorHex: want || item.colorHex }, note), seed: Math.floor(Math.random() * 1e9) });
     const r = await photos.processPhoto(fs.readFileSync(out), { plain: true });
-    // Measure the colour and correct it directly; a redraw would only drift again.
-    let off = null;
-    if (r.cutout && f.colour.hex) {
-      const m = await photos.matchColour(r.cutout, f.colour.hex, { patterned: !plain });
-      off = m.before;
-      // The model saw the photo, so small differences from a colour Claude estimated aren't worth forcing. One you set yourself is.
-      if (m.before > ((item.edited || {}).colorHex ? 4 : 10) && m.before < 35 && m.after < m.before) { r.cutout = m.png; off = m.after; }
-    }
-    const cand = { r, pass: false, score: 0, problems: "", attempt, off: off == null ? null : Math.round(off * 10) / 10 };
-    if (plain && off > 14) { cand.problems = `the colour should be ${f.colour.name} (${f.colour.hex})`; }
-    else {
-      const flat = path.join(dir, `check-${attempt}.jpg`);
+    const uncoloured = r.cutout, drawn = uncoloured ? await photos.mainColour(uncoloured) : null;
+    let cand;
+    // First look, then once more after recolouring to the shade the reviewer named. That needs no redraw.
+    for (let look = 0; look < 2; look++) {
+      let shown = drawn, off = null; r.cutout = uncoloured;
+      if (drawn && want) {
+        // A small difference from a first estimate isn't worth forcing, unless the model drew it too vivid, its usual mistake.
+        const vivid = photos.chroma(drawn) - photos.chroma(photos.hexLab(want)) > 3;
+        const slack = ownerSet || look || attempt > 1 || vivid ? 3 : 10;
+        off = photos.deltaE(drawn, photos.hexLab(want));
+        if (off > slack && off < 45) {
+          const m = await photos.matchColour(uncoloured, want, { patterned: !plain });
+          if (m.after < m.before) { r.cutout = m.png; off = m.after; shown = await photos.mainColour(m.png); }
+        }
+      }
+      cand = { r: { ...r }, pass: false, score: 0, problems: "", attempt, off: off == null ? null : Math.round(off * 10) / 10 };
+      const flat = path.join(dir, `check-${attempt}-${look}.jpg`);
       fs.writeFileSync(flat, r.cutout ? await photos.onBackground(r.cutout) : r.original);
-      const c = await compare(studio.CHECK_PROMPT(item), [own, flat]);
+      const c = await compare(studio.CHECK_PROMPT(item, want), [own, flat]);
       if (!c) return { ...cand, problems: "The check didn't run" };
       const okBut = ["type_match", "sleeves_match", "look_match", "undamaged"].every(k => c[k] === true);
+      const changes = (Array.isArray(c.changes) ? c.changes : []).filter(x => x && x.part && x.should_be).slice(0, 4)
+        .map(x => ({ part: String(x.part).slice(0, 80), now: String(x.now || "wrong").slice(0, 120), should_be: String(x.should_be).slice(0, 120) }));
+      // With a colour set by hand, the measurement decides, not the reviewer's eye.
+      const colourOk = ownerSet && off != null ? off <= 6 : c.colour_match === true;
       cand.score = Math.max(0, Math.min(10, +c.score || 0));
-      cand.colour = c.colour_match === true; cand.problems = String(c.problems || "");
-      cand.pass = !!r.cutout && okBut && cand.colour && cand.score >= 7;
+      cand.problems = String(c.problems || "");
+      cand.pass = !!r.cutout && okBut && colourOk && (cand.score >= 7 || (ownerSet && c.colour_match !== true));
+      const t = c.true_colour || {}, seen = hexOk(t.hex) ? await calm(t.hex.toLowerCase()) : null;
+      // Take the reviewer's more careful reading, unless it's wildly different from the confirmed colour.
+      const better = !colourOk && !ownerSet && seen && (!f.colour.hex || photos.deltaE(photos.hexLab(seen), photos.hexLab(f.colour.hex)) < 30);
+      if (better) { want = seen; wantName = String(t.name || "").slice(0, 60) || wantName; }
+      cand.colour = !colourOk && shown && want ? { now: photos.labHex(shown), nowName: photos.colourName(shown), want, wantName } : null;
+      cand.fixNote = correction(drawn, want, wantName, changes, !colourOk);
       if (cand.pass) return cand;
-      // Only the colour is in doubt, yet it already measures as the confirmed colour: another redraw can't help.
-      if (okBut && off != null && off <= 6) return cand;
+      if (!best || cand.score > best.score) best = cand;
+      if (!(better && okBut && shown && photos.deltaE(shown, photos.hexLab(want)) > 3)) break;
     }
-    if (!best || cand.score > best.score) best = cand;
-    note = cand.problems.slice(0, 200) || (cand.colour === false ? "the colour did not match" : "it did not match the original");
+    note = cand.fixNote || `It did not match the reference photo. ${cand.problems.slice(0, 200)}`;
   }
   return best;
 }
@@ -347,12 +374,13 @@ function rebuildItem(key) {
       }
       else b = await rebuildPhoto(item, dir);
       const rawId = saveAsset(b.r.original, "jpg"), cutId = b.r.cutout ? saveAsset(b.r.cutout, "png") : null;
-      const draft = { id: cutId || rawId, rawId, style, swapped, ok: b.pass, score: b.score, problems: String(b.problems || "").slice(0, 200), colourOff: b.off ?? null, attempts: b.attempt || 1, at: Date.now() };
+      const draft = { id: cutId || rawId, rawId, style, swapped, ok: b.pass, score: b.score, problems: String(b.problems || "").slice(0, 200), colourOff: b.off ?? null, colour: b.colour || null, attempts: b.attempt || 1, at: Date.now() };
       const cur = db[key]; if (!cur) { dropAsset(rawId); dropAsset(cutId); return { ok: false }; }
       if (cur.draft) { dropAsset(cur.draft.id); dropAsset(cur.draft.rawId); }
       // If the details were changed while this ran, leave it marked as needing another go.
       const same = ["category", "subtype", "sleeves", "colorHex", "pattern", "photoStyle", "turn", "mirror", "rebuildNote", "confirmed"].every(k => cur[k] === item[k]);
-      db[key] = { ...cur, draft, rebuilt: same }; persist();
+      // Kept so a rebuild by hand starts from what was wrong last time.
+      db[key] = { ...cur, draft, rebuilt: same, fixNote: (same && b.fixNote) || null }; persist();
       // Haiku's approval is final: a photo that passes goes straight into the closet. Only rejected ones wait for the owner.
       if (b.pass && same) useDraft(key);
       return { ok: true, passed: b.pass, applied: !db[key].draft, problems: draft.problems };

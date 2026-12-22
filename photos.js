@@ -340,6 +340,45 @@ async function onBackground(png, hex = "#ffffff") {
   return sharp(png).flatten({ background: hex }).jpeg({ quality: 90 }).toBuffer();
 }
 
+/* ---------- colours in words, so a correction says exactly what to change ---------- */
+const labHex = lab => "#" + lab2rgb(...lab).map(v => v.toString(16).padStart(2, "0")).join("");
+const NAMED = Object.entries({ black: "#141414", charcoal: "#36383b", grey: "#808080", "light grey": "#c4c6c8", white: "#fafafa", "off-white": "#f2efe6", cream: "#f3e7c9",
+  beige: "#dccbac", khaki: "#b5a27c", tan: "#c49a6c", taupe: "#8f7f6f", brown: "#6b4628", "dark brown": "#3d2a1d", navy: "#1b2545", "cobalt blue": "#1f47a8", "mid blue": "#3f6db3",
+  "denim blue": "#4a6285", "slate blue": "#55677a", "sky blue": "#8fc1ee", "powder blue": "#b4cbdf", "grey-blue": "#8d9cab", teal: "#1f6f78", "steel blue": "#46708f", turquoise: "#3fb8b0",
+  "dark green": "#1f4030", green: "#3b8a4c", "sage green": "#8ba287", "olive green": "#6d6b3a", mint: "#b5dfc6", burgundy: "#6d1730", maroon: "#7a1a26", red: "#c0212b", "bright red": "#e8202a",
+  pink: "#eea8b8", "hot pink": "#e0408a", purple: "#5d3a82", lavender: "#b7a6d6", mustard: "#c99a2c", yellow: "#f2d43c", orange: "#e67a2a", rust: "#a14a27" }).map(([n, h]) => [n, hexLab(h)]);
+const colourName = lab => NAMED.reduce((b, x) => deltaE(x[1], lab) < deltaE(b[1], lab) ? x : b)[0];
+const chroma = lab => Math.hypot(lab[1], lab[2]);
+// e.g. "light, soft and greyish". Image models paint a plain "blue" far too vivid.
+function colourLook(hex) {
+  const lab = hexLab(hex), L = lab[0], C = chroma(lab);
+  return [L < 14 ? "almost black" : L < 32 ? "very dark" : L < 48 ? "dark" : L < 68 ? "medium" : L < 85 ? "light" : "very light",
+    C < 5 ? "neutral with no visible tint" : C < 14 ? "muted and greyish" : C < 28 ? "soft and muted, not bright" : C < 50 ? "moderately rich" : "vivid"].join(", ");
+}
+// What has to change to get from one colour to another, with sizes, e.g. "much darker, less vivid".
+function colourChange(from, to) {
+  const size = d => d > 22 ? "much " : d > 10 ? "" : "slightly ", out = [];
+  const dL = to[0] - from[0], dC = chroma(to) - chroma(from);
+  if (Math.abs(dL) > 3) out.push(size(Math.abs(dL)) + (dL < 0 ? "darker" : "lighter"));
+  if (Math.abs(dC) > 4) out.push(size(Math.abs(dC)) + (dC < 0 ? "less vivid and greyer" : "richer"));
+  const da = to[1] - from[1], db = to[2] - from[2];
+  if (Math.abs(da) > 6 && Math.abs(da) >= Math.abs(db)) out.push(da > 0 ? "with more red in it" : "with less red in it");
+  else if (Math.abs(db) > 6) out.push(db > 0 ? "warmer, with less blue in it" : "cooler, with more blue in it");
+  return out.join(", ") || "only a touch different";
+}
+
+// The reader tends to name blues far more vivid than the cloth is. Keep its hue and lightness, but let the
+// colour be only as vivid as the fabric in the photo supports, with room for dim or tinted light.
+async function calmColour(hex, photo) {
+  const m = await sharp(photo).metadata(), want = hexLab(hex);
+  const crop = await sharp(photo).extract({ left: Math.round(m.width * .36), top: Math.round(m.height * .4), width: Math.round(m.width * .28), height: Math.round(m.height * .3) })
+    .resize(200, 200, { fit: "fill" }).ensureAlpha().png().toBuffer();
+  const cloth = await mainColour(crop);
+  if (!cloth) return hex;
+  const most = chroma(cloth) * Math.max(1, Math.min(1.5, want[0] / Math.max(1, cloth[0]))) + 6, now = chroma(want);
+  return now <= most + 2 ? hex : labHex([want[0], want[1] * most / now, want[2] * most / now]);
+}
+
 /* ---------- which way up ---------- */
 // Turn clockwise by 0/90/180/270, then mirror if needed.
 async function orient(buf, turn, mirror) {
@@ -360,4 +399,4 @@ async function turnSheet(buf) {
   return sharp({ create: { width: T * 2, height: (T + 40) * 2, channels: 3, background: "#ffffff" } }).composite(parts).jpeg({ quality: 88 }).toBuffer();
 }
 
-module.exports = { orient, turnSheet, mainColour, matchColour, hexLab, deltaE, onBackground, available, loadError: () => loadError, processPhoto, downloadImage, pageImages, checkUrl };
+module.exports = { chroma, calmColour, labHex, colourName, colourLook, colourChange, orient, turnSheet, mainColour, matchColour, hexLab, deltaE, onBackground, available, loadError: () => loadError, processPhoto, downloadImage, pageImages, checkUrl };

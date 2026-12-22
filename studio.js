@@ -3,6 +3,7 @@ const { spawn } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
+const { colourLook } = require("./photos");
 
 const PY = process.env.STUDIO_PYTHON || path.join(__dirname, "py", "bin", "python");
 const SCRIPT = path.join(__dirname, "studio.py");
@@ -124,7 +125,7 @@ function promptFor(item, retryNote) {
   const bg = f.colour.hex && lum(f.colour.hex) > 0.6 ? "dark charcoal grey" : "very light grey";
   const parts = [`Turn the reference photo into a clean e-commerce product photo of this exact ${f.what}.`];
   if (sc.recreate && !item.detailsEdited) parts.push(sc.recreate);
-  if (f.colour.name) parts.push(`The garment's main colour is ${f.colour.name}${f.colour.hex ? ` (${f.colour.hex})` : ""}; reproduce this exact colour and shade, do not lighten, darken or tint it.`);
+  if (f.colour.name) parts.push(`The garment's main colour is ${f.colour.name}${f.colour.hex ? ` (${f.colour.hex}): ${colourLook(f.colour.hex)}` : ""}. Reproduce this exact shade; do not make it brighter, more saturated, lighter or darker.`);
   if (f.others.length) parts.push(`Other colours: ${f.others.map(c => c.name + (c.where ? " on the " + c.where : "")).join(", ")}.`);
   const sl = sleeveWords(f.sleeves); if (sl) parts.push(`It has ${sl}.`);
   if (sc.neckline && sc.neckline !== "none") parts.push(`Collar/neckline: ${sc.neckline}.`);
@@ -139,7 +140,7 @@ function promptFor(item, retryNote) {
   else pose = `Laid perfectly flat seen from directly above, front side up, completely unfolded and symmetrical, ${f.sleeves === "long" ? "both long sleeves fully extended down and slightly out to the sides so the full sleeve length and cuffs are visible" : f.sleeves === "sleeveless" ? "armholes visible" : "sleeves spread out to the sides"}, collar at the top, smoothed out with no wrinkles.`;
   parts.push(pose);
   parts.push(`Keep the same fabric texture and every logo, print, stripe, button and trim in the same place. Plain seamless ${bg} studio background, soft even neutral white lighting, sharp focus, realistic photo. Only this one item: no person, no mannequin, no hanger, no bed, no other clothes or objects.`);
-  if (retryNote) parts.push(`Important, the previous attempt was wrong: ${retryNote}. Fix this.`);
+  if (retryNote) parts.push(`Important corrections, because the previous picture was wrong: ${retryNote}`);
   return {
     prompt: parts.join(" "),
     width: item.category === "shoes" ? 1024 : 768,
@@ -149,16 +150,23 @@ function promptFor(item, retryNote) {
 function lum(hex) { const n = parseInt(hex.slice(1, 7), 16); return (0.299 * (n >> 16 & 255) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255; }
 
 // Step 3 (Haiku): does the rebuild match the original, above all in colour and type?
-const CHECK_PROMPT = item => {
-  const f = facts(item);
+// Don't add the measured colour of the rebuild here: the reviewer then trusts the number and passes colours that look wrong.
+const CHECK_PROMPT = (item, want) => {
+  const f = facts(item), hex = want || f.colour.hex;
   return `The first image is someone's own phone photo of a piece of clothing (it may be folded, crumpled, in shadow or under tinted lighting). The second image is an AI-made product photo meant to show the SAME item.
-The owner has confirmed these facts: it is a ${f.what}${f.colour.name ? `, its true main colour is ${f.colour.name}${f.colour.hex ? ` (${f.colour.hex})` : ""}` : ""}${f.sleeves ? `, and it has ${f.sleeves === "sleeveless" ? "no" : f.sleeves} sleeves` : ""}. Judge the second image against these facts first, then against the photo. If the photo is folded, do not mark the rebuild down for showing parts the photo hides.
+The owner has confirmed these facts: it is a ${f.what}${f.colour.name ? `, its main colour is ${f.colour.name}${hex ? ` (about ${hex})` : ""}` : ""}${f.sleeves ? `, and it has ${f.sleeves === "sleeveless" ? "no" : f.sleeves} sleeves` : ""}. Judge the second image against these facts first, then against the photo. If the photo is folded, do not mark the rebuild down for showing parts the photo hides.
 - colour_match: is the main colour the same hue and shade? Navy vs black, white vs grey, olive vs brown, or a noticeably lighter or darker shade is NOT a match.
 - type_match: the same kind of garment, with the same collar or neckline?
 - sleeves_match: the confirmed sleeve length? True if it has no sleeves to judge.
 - look_match: the same pattern, and the main prints and logos present in roughly the same places? A missing, extra or clearly different print or logo is NOT a match. Slight redrawing is fine.
+  The small lettering on labels inside the collar or waistband, and tiny text under a logo, can't be drawn legibly: ignore it everywhere, including in changes and the score.
 - undamaged: is the item in the second image whole and solid? Holes, see-through or faded patches, smudges or ragged edges are damage.
-Reply with only JSON: {"colour_match": true|false, "type_match": true|false, "sleeves_match": true|false, "look_match": true|false, "undamaged": true|false, "score": 0-10, "problems": "short note of what is wrong with the second image, empty if nothing"}`;
+Reply with only JSON: {"colour_match": true|false, "type_match": true|false, "sleeves_match": true|false, "look_match": true|false, "undamaged": true|false, "score": 0-10,
+ "true_colour": {"name": "precise name of the garment's real main colour, e.g. dark greyish navy", "hex": "#rrggbb"},
+ "changes": [{"part": "e.g. sleeves, collar, left chest logo, stripes", "now": "exactly what the second image shows", "should_be": "exactly what it must show instead"}],
+ "problems": "one short sentence summing up what is wrong, empty if nothing"}
+true_colour: work it out from the well-lit part of the photo, allowing for tinted light. Always fill it in.
+changes: everything someone must redraw to make the second image right, most important first, at most 4, empty if nothing. Be concrete. Never write only "too bright", "wrong" or "different": say what is there and what should be there. Leave the main colour out, true_colour covers it.`;
 };
 
 // For real photos with the background removed: was the item cut out properly?

@@ -19,7 +19,7 @@ A local wardrobe app: Node server with no framework, one HTML page, `claude -p` 
 1. **Read** `scanItem`: Haiku gets the photo plus a sheet of it turned four ways (A to D), and returns which way is up and all the details. Hidden sleeves must come back as `unsure`. `originalId` is never changed; the straightened copy is `uprightId`.
 2. **Check details** `openItem` in index.html: the owner confirms. `rebuildItem` refuses items that aren't `confirmed`, or tops without a sleeve length. Fields changed by hand are listed in `edited` and are never overwritten by a re-read.
 3. **Rebuild** `rebuildPhoto`: FLUX.2 klein through mflux (`studio.py`), then the backdrop is cut out, then the colour is corrected (`matchColour`).
-4. **Compare** `CHECK_PROMPT`: Haiku judges colour, type, sleeves, look and damage. Up to 3 tries. A failed check call is retried by itself and never triggers a rebuild.
+4. **Compare** `CHECK_PROMPT`: Haiku judges colour, type, sleeves, look and damage. Up to 3 tries. A rejection must be specific: Haiku returns `true_colour` and `changes` (part, now, should be), and `correction` adds the measured colour the model drew. A wrong colour is first recoloured to `true_colour` and checked again, then redrawn with that note. The note is kept in `fixNote` so **Rebuild photo** starts from it. A colour the owner set by hand is final and judged by measurement. A failed check call is retried by itself and never triggers a rebuild.
 5. **Review**: a pass is used straight away, even over a photo already in use (the owner asked for this). Only rejected photos wait in `draft`. **Rebuild photo** in an item redoes one by hand.
 
 Whole-closet jobs run on the server (`JOBS`, `/api/job`).
@@ -30,17 +30,20 @@ Item state: `scanV === 3` read, `confirmed`, `rebuilt`, `draft`.
 
 - The AI background remover (imgly) eats plain fabric and keeps only the print. Rebuilt photos use `cutPlain`, which traces the plain backdrop from the frame. Only use the AI remover on real photos, and always check the result.
 - Haiku's colour is an estimate from dim photos. Small differences (under 10 delta E) aren't forced unless the owner set the colour by hand.
+- Haiku reads greyish blues as far more vivid than they are, so the rebuild hits a wrong target exactly. `calmColour` limits the target to what the fabric in the photo supports. Don't show the reviewer measured colours: it trusts the number and passes photos that look wrong.
+- The image model paints a plain "blue" far too vivid. Describe how light and how muted a colour is (`colourLook`), and never tell it only "too bright".
 - Asking for the right view out of four works far better than asking for a rotation angle.
 
 ## Outfit picker (public/index.html, "outfit logic")
 
-`baseCombos` > `compatible` > `scoreCombo` > top 24 > `withLayers` > Sonnet picks 3. If Claude fails, the top 3 scores are shown.
+`rankOutfits`: `baseCombos` > `compatible` > `scoreCombo` > `varied` (24, at most 3 per top) > `withLayers` > Sonnet picks 3. If Claude fails, `topThree` is shown.
+
+- Colour is measured in lightness, strength and hue (`lch`), not guessed from names. `pairColor` rewards contrast, blue with warm neutrals and related hues, and punishes near-misses such as navy with black. `echo` finds a print colour repeated elsewhere.
+- `wishes` reads the "Anything else?" box, loves and avoids before the cut to 24. `taste` learns from votes, favourites and worn outfits per piece and pair.
+- `personal` uses the Me tab analysis: `colorHexes`, `contrast` and `fitScores`. Names the owner edits by hand win.
+- `weatherNeeds(occ)` uses the temperature for the hours the outfit is worn.
+- Shoes never count as patterned: the Sambas are tagged striped, which used to block every printed top.
 
 ### Next improvements, not started
 
-1. Apply the "Anything else?" request and the profile's loves/avoids before the cut to 24.
-2. Limit how often one top or bottom can appear in the 24. The fallback picks often repeat the same top.
-3. Reduce the random term (1.2), which outweighs the real signals (0.5 to 0.6).
-4. Learn from votes at item and colour level, not only the exact outfit.
-5. Use the temperature for the hours the outfit is worn, not the overnight low.
-6. If `db.json` can't be read, the server starts empty and the next save overwrites it. Keep a backup and refuse to overwrite.
+- If `db.json` can't be read, the server starts empty and the next save overwrites it. Keep a backup and refuse to overwrite.

@@ -181,7 +181,7 @@ label.f input,label.f select,label.f textarea{width:100%;min-width:0}
 .unlock small{display:block;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:0}
 
 /* Me */
-.shots{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.shots{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
 @media (max-width:560px){.shots{grid-template-columns:1fr 1fr}}
 .shot{aspect-ratio:3/4;border:2px dashed var(--line);border-radius:6px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:10px;cursor:pointer;background:var(--surface);position:relative;overflow:hidden}
 .shot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -288,6 +288,9 @@ label.f input,label.f select,label.f textarea{background:var(--surface);border-r
 
 /* Me */
 .shot{border-radius:12px}
+.shades{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 10px}
+.shades .small{min-width:92px}
+.shades .sw{width:26px;height:26px;margin:0;border-radius:6px}
 
 .sheet{border-radius:16px 16px 0 0}
 @media (min-width:700px){.sheet{border-radius:16px}}
@@ -438,9 +441,9 @@ label.f input,label.f select,label.f textarea{background:var(--surface);border-r
   <!-- ME -->
   <section class="view" id="v-me">
     <h2>Your style profile</h2>
-    <p class="lead">Three photos help match colors to your skin tone and fits to your shape. Your answers below always win over what the photos suggest.</p>
+    <p class="lead">Your photos help match colors to your skin tone and fits to your shape. Your answers below always win over what the photos suggest.</p>
     <div class="shots" id="shots"></div>
-    <p class="small muted">Full-body photos: form-fitting clothes, standing straight, arms slightly out, plain wall. Face photo: natural daylight, no filter.</p>
+    <p class="small muted">Front and back: normal clothes are fine, whole body in the picture, standing straight, phone at waist height. The face photo decides your skin tone, so take it in daylight with no filter.</p>
     <div class="row"><button class="btn primary" id="analyzeMe">Analyze my photos</button><span id="meErr" class="err"></span></div>
     <div class="panel profile" id="profileCard" style="margin-top:18px"></div>
     <h3>About you</h3>
@@ -477,7 +480,6 @@ const OCCASIONS = [
   {id:"party",label:"Party",min:2,max:4},
   {id:"formal",label:"Formal event",min:4,max:5}
 ];
-const NEUTRALS = ["black","white","grey","gray","navy","beige","cream","tan","khaki","brown","denim","charcoal","ivory","off-white","olive","camel","stone"];
 
 const $ = s => document.querySelector(s);
 function el(tag, props, ...kids){
@@ -834,7 +836,7 @@ function openItem(id, opts={}){
     if (printsEdited) p.scan = {...(cur.scan||{}), prints: f.prints.value.split(";").map(s=>s.trim()).filter(Boolean).slice(0,4).map(what=>({what:what.slice(0,100), where:""}))};
     const looks = printsEdited || changed.some(k => ["category","subtype","colors","colorHex","pattern"].includes(k));
     if (looks) p.detailsEdited = true;
-    if (looks || changed.some(k => ["sleeves","photoStyle","rebuildNote"].includes(k))) p.rebuilt = false;
+    if (looks || changed.some(k => ["sleeves","photoStyle","rebuildNote"].includes(k))){ p.rebuilt = false; p.fixNote = null; }
     if (!checking) return save(p);
     p.confirmed = true;
     save(p, async () => { await refresh(); if (queue) next(); else { closeSheet(); toast("Details confirmed"); } });
@@ -876,6 +878,7 @@ function draftCompare(it){
     fig(ownId(it),"Your photo"), fig(d.id, d.style==="real" ? "Cleaned up" : "Rebuilt"),
     el("div",{class:"rvside"},
       el("p",{class:"small",style:"margin:0",text: (d.swapped ? "Your real photo couldn't be cut out cleanly, so this one is rebuilt. " : "") + studioNote(d)}),
+      d.colour ? el("p",{class:"small",style:"margin:0"}, "Color came out ", el("span",{class:"sw",style:`background:${d.colour.now}`}), d.colour.nowName, ", should be ", el("span",{class:"sw",style:`background:${d.colour.want}`}), d.colour.wantName, ".") : null,
       el("div",{class:"row",style:"gap:6px"},
         el("button",{class:"btn primary small",onclick:act(true,"Using the new photo"),text:"Use new photo"}),
         el("button",{class:"btn ghost small",onclick:act(false,"Kept your current photo"),text: inUse ? "Keep current" : "Keep mine"}),
@@ -950,8 +953,38 @@ function jobDone(j){
 }
 
 /* ---------------- outfit logic ---------------- */
-const isNeutral = it => (it.colors||[]).length ? NEUTRALS.some(n => (it.colors[0]||"").includes(n)) : true;
-const patterned = it => it.pattern && !["solid","textured"].includes(it.pattern);
+/* Colour is compared as lightness (L), strength (C) and hue (h), so "goes together" is measured, not guessed from names. */
+const COLOR_HEX = {black:"#161616",charcoal:"#36383b",grey:"#808080",gray:"#808080",silver:"#c0c0c4",white:"#fafafa",ivory:"#f3eee0","off-white":"#f2efe6",cream:"#f0e6cf",stone:"#d9d0c0",beige:"#dccbac",sand:"#d8c3a0",khaki:"#b8a57f",camel:"#b98a55",tan:"#c49a6c",taupe:"#8f7f6f",brown:"#6b4628",chocolate:"#46301f",navy:"#1b2545",denim:"#4a6285",indigo:"#34406b",cobalt:"#1f47a8",royal:"#2748b0",sky:"#9cc6ea",powder:"#b4cbdf",blue:"#3f6db3",teal:"#1f6f78",turquoise:"#3fb8b0",emerald:"#0f7a55",forest:"#23452f",olive:"#6d6b3a",sage:"#8ba287",mint:"#b5dfc6",green:"#3b8a4c",burgundy:"#6d1730",maroon:"#7a1a26",wine:"#651c32",red:"#c0212b",coral:"#ee7c68",salmon:"#ee9b85",rose:"#d98c98",pink:"#eea8b8",magenta:"#c22a80",purple:"#5d3a82",plum:"#5b2a4e",lavender:"#b7a6d6",mustard:"#c99a2c",gold:"#c9a03f",yellow:"#f2d43c",orange:"#e67a2a",rust:"#a14a27",terracotta:"#b8583c"};
+const lchCache = new Map();
+function lch(hex){
+  if (lchCache.has(hex)) return lchCache.get(hex);
+  const n = parseInt(hex.slice(1),16), [r,g,b] = [n>>16&255,n>>8&255,n&255].map(v=>{ v/=255; return v<=.04045 ? v/12.92 : ((v+.055)/1.055)**2.4; });
+  const f = t => t>.008856 ? Math.cbrt(t) : 7.787*t+16/116, x=f((r*.4124+g*.3576+b*.1805)/.95047), y=f(r*.2126+g*.7152+b*.0722), z=f((r*.0193+g*.1192+b*.9505)/1.08883);
+  const L=116*y-16, A=500*(x-y), B=200*(y-z), v = {L, A, B, C:Math.hypot(A,B), h:(Math.atan2(B,A)*180/Math.PI+360)%360};
+  lchCache.set(hex, v); return v;
+}
+// "washed indigo denim" -> the last color word it contains, since that's the noun
+function nameHex(name){
+  const s = String(name||"").toLowerCase(); let best = null, at = -1;
+  for (const k in COLOR_HEX){ const i = s.lastIndexOf(k); if (i > at || (i === at && i >= 0 && k.length > best.length)){ best = k; at = i; } }
+  return best && COLOR_HEX[best];
+}
+const mainLch = it => lch(/^#[0-9a-f]{6}$/i.test(it.colorHex||"") ? it.colorHex : nameHex((it.colors||[])[0]) || "#808080");
+const accentLchs = it => (it.colors||[]).slice(1).map(nameHex).filter(Boolean).map(lch);
+const gapE = (a,b) => Math.hypot(a.L-b.L, a.A-b.A, a.B-b.B);
+const hueGap = (a,b) => { const d = Math.abs(a.h-b.h); return d > 180 ? 360-d : d; };
+const isBlue = c => c.h > 225 && c.h < 305 && c.C > 6;
+const isEarth = c => c.h > 40 && c.h < 112 && c.C > 7;
+// Neutrals go with everything: greys, near-blacks, navy and denim, and the beige to olive family.
+const neutralLch = c => c.C < 12 || c.L < 16 || (isBlue(c) && c.L < 36 && c.C < 34) || (isEarth(c) && c.C < 27);
+const isNeutral = it => neutralLch(mainLch(it));
+const patterned = it => it.category !== "shoes" && it.pattern && !["solid","textured"].includes(it.pattern);
+const isShorts = it => /short/.test(it.subtype||"") && it.category === "bottom";
+const isTee = it => /t-shirt|tee|tank/.test(it.subtype||"");
+const isGraphic = it => isTee(it) && it.pattern === "printed";
+const isCargo = it => /cargo|jogger|sweat|track/.test(it.subtype||"");
+const isDressShirt = it => /dress shirt|formal/.test(it.subtype||"");
+
 function comboItems(c){ return [c.top,c.bottom,c.dress,c.outer,c.shoes,c.acc].filter(Boolean); }
 function baseCombos(items){
   const by = k => items.filter(i=>i.category===k);
@@ -969,45 +1002,188 @@ function compatible(c){
   if (comboItems(c).filter(patterned).length > 1) return false;
   return true;
 }
-function weatherNeeds(){
-  const w = S.weather || {};
-  const t = w.tempC ?? w.high ?? 30, low = w.low ?? t;
-  const outer = S.jacket==="yes" || (S.jacket==="auto" && (low < 20 || t < 22));
+// What it feels like while the outfit is worn, not the overnight low.
+function weatherNeeds(occ){
+  const w = S.weather || {}, now = w.tempC ?? 30, high = w.high ?? now, low = w.low ?? now;
+  const late = occ && ["evening","party"].includes(occ.id), t = low + (high-low)*(late ? .45 : .8);
+  const outer = S.jacket==="yes" || (S.jacket==="auto" && t < 20);
   const noOuter = S.jacket==="no" || (S.jacket==="auto" && !outer);
   const rain = S.rain==="yes" || (S.rain==="auto" && (w.rainChance ?? 0) >= 50);
-  const hot = t >= 28;
-  return {t, low, outer, noOuter, rain, hot};
+  return {t, low, outer, noOuter, rain, hot: t >= 27};
 }
-function scoreCombo(c, occ, need){
-  const items = comboItems(c); let s = 0;
-  const avgF = items.reduce((a,i)=>a+i.formality,0)/items.length;
+/* How two pieces look side by side: [score, reason] */
+function pairColor(a, b){
+  const x = mainLch(a), y = mainLch(b), e = gapE(x,y), dL = Math.abs(x.L-y.L), nx = neutralLch(x), ny = neutralLch(y);
+  if (e < 7) return x.L < 28 ? [.35,"one dark color head to toe"] : [-.3,""];
+  if (nx && ny && dL < 14 && e < 24) return [-1.1,""]; // close but not the same looks like a failed match, e.g. navy with black
+  let s = dL < 14 ? -.25 : Math.min(dL,50)/50*.7, why = dL >= 35 ? "clear light and dark contrast" : "";
+  if ((isBlue(x) && isEarth(y)) || (isBlue(y) && isEarth(x))) { s += .55; why = "blue against a warm neutral"; }
+  else if (nx && ny) s += .3;
+  else if (nx || ny) { s += .45; const c = nx ? b : a; why = `the ${(c.colors||[])[0]||"color"} stands out against a neutral`; }
+  else {
+    const h = hueGap(x,y), strength = (x.C+y.C)/2;
+    if (h < 35) { s += .35; why = "shades from the same family"; }
+    else if (h > 145) { const calm = Math.min(x.C,y.C) < 26; s += calm ? .35 : -.4; if (calm) why = "opposite colors, one kept quiet"; }
+    else s -= strength/45;
+  }
+  return [s, why];
+}
+/* A small color in one piece picked up by another looks deliberate. */
+function echo(from, to){
+  const y = mainLch(to);
+  return accentLchs(from).some(a => gapE(a,y) < 16 || (!neutralLch(a) && !neutralLch(y) && hueGap(a,y) < 22 && Math.abs(a.L-y.L) < 28));
+}
+/* Words the person typed: "no shorts, something black" -> wanted and unwanted words */
+const FILLER = new Set("a an and the my me i it is be to of for in on with want wear like love things thing something anything clothes outfit look looks today please maybe really very more some any color colors colour colours wearing would prefer feel make made that this them too so but or fit fits tone tones shade shades style wearable".split(" "));
+function wishes(text, sign){
+  const out = [];
+  for (const part of String(text||"").toLowerCase().split(/[,.;\n]|\bbut\b|\band\b/)){
+    const no = /\b(no|not|without|avoid|never|don'?t|dont|skip|hate|except)\b/.test(part);
+    const words = part.replace(/\b(no|not|without|avoid|never|don'?t|dont|skip|hate|except)\b/g," ").match(/[a-z-]{3,}/g) || [];
+    const keep = words.filter(w=>!FILLER.has(w)).map(w=>w.length > 4 ? w.replace(/(?<!s)s$/,"") : w);
+    if (keep.length) out.push({words:keep, sign: no ? -Math.abs(sign) : sign});
+  }
+  return out;
+}
+// Only the main color counts, or a white logo would make a black tee "white".
+const itemText = i => [i.name,i.category,i.subtype,(i.colors||[])[0],i.pattern,i.fabric,i.fit,(i.sleeves||"")+" sleeve"].join(" ").toLowerCase();
+const MOOD = {
+  earth:i=>{ const c = mainLch(i); return c.C > 7 && c.h > 30 && c.h < 125 && c.L < 82; }, neutral:isNeutral,
+  bright:i=>mainLch(i).C > 40, colorful:i=>!isNeutral(i), colourful:i=>!isNeutral(i), pastel:i=>{ const c = mainLch(i); return c.L > 72 && c.C > 7 && c.C < 32; },
+  dark:i=>mainLch(i).L < 32, light:i=>mainLch(i).L > 72, plain:i=>!patterned(i), pattern:patterned, print:patterned, graphic:isGraphic, half:i=>i.sleeves==="short", full:i=>i.sleeves==="long"
+};
+const wished = (i, w) => { const t = itemText(i); return w.words.every(x => t.includes(x) || !!(MOOD[x] && i.category !== "shoes" && MOOD[x](i))); };
+function wishScore(items, list){
+  let s = 0;
+  for (const w of list){ const n = items.filter(i=>wished(i,w)).length; s += w.sign > 0 ? (n ? w.sign : 0) : w.sign*n; }
+  return s;
+}
+/* What past likes, dislikes, favorites and worn outfits say about each piece and pair */
+function taste(){
+  const one = new Map(), two = new Map(), add = (m,k,v) => { const x = m.get(k)||[0,0]; x[0]+=v; x[1]+=Math.abs(v); m.set(k,x); };
+  const learn = (ids, v) => { ids.forEach((a,i)=>{ add(one,a,v); ids.slice(i+1).forEach(b=>add(two,[a,b].sort().join("_"),v)); }); };
+  for (const [k,v] of S.feedback) learn(k.split("_"), v);
+  for (const f of S.favs) learn(Object.values(f.slots||{}).filter(Boolean), 1);
+  for (const h of S.history) learn(h.itemIds||[], .4);
+  const read = (m,k) => { const x = m.get(k); return x ? x[0]/(x[1]+2) : 0; }; // few votes count for little
+  return ids => { let s = 0; ids.forEach((a,i)=>{ s += read(one,a)*.7; ids.slice(i+1).forEach(b=>{ s += read(two,[a,b].sort().join("_"))*1.2; }); }); return s; };
+}
+/* How well a piece suits the person: color near the face, and cut */
+function personal(){
+  const a = (S.profile||{}).analysis || {}, hexes = a.colorHexes || {};
+  const lab = n => { const h = hexes[n] || nameHex(n); return h ? {n, c:lch(h)} : null; };
+  const good = (a.flatteringColors||[]).map(lab).filter(Boolean), bad = (a.colorsToLimit||[]).map(lab).filter(Boolean), fit = a.fitScores || {};
+  const near = (list,c) => list.map(x=>({n:x.n, e:gapE(x.c,c)})).sort((p,q)=>p.e-q.e)[0];
+  return {
+    face(it){
+      const c = mainLch(it), g = near(good,c), b = near(bad,c);
+      const up = g ? Math.max(0, 1-g.e/32) : 0, down = b ? Math.max(0, 1-b.e/26) : 0;
+      return up >= down ? [up*1.1, up > .4 ? `${(it.colors||[])[0]||"the color"} suits your skin tone` : ""] : [-down*1.1, ""];
+    },
+    cut(it){ const v = (fit[it.category]||{})[it.fit]; return typeof v === "number" ? Math.max(-1,Math.min(1,v))*.6 : 0; },
+    contrast: a.contrast
+  };
+}
+/* Everything that stays the same while scoring one list of outfits */
+function judge(occ, need, extra){
+  const p = S.profile||{};
+  return {occ, need, me:personal(), liked:taste(), pref:String(p.fit||"").toLowerCase(),
+    wish:[...wishes(extra,3), ...wishes(p.love,.8), ...wishes(p.avoid,-4).map(w=>({...w,sign:-4}))]};
+}
+function scoreCombo(c, j){
+  const {occ, need, me} = j, items = comboItems(c), id = occ.id; let s = 0; const why = [];
+  const say = (v, text) => { s += v; if (text && v > .3) why.push([v, text]); };
+  const avgF = items.reduce((a,i)=>a+(i.formality||2),0)/items.length;
   if (avgF < occ.min) s -= (occ.min-avgF)*3; if (avgF > occ.max) s -= (avgF-occ.max)*3;
+  const body = c.top || c.dress, legs = c.bottom || c.dress;
+
+  // color between the pieces
+  if (c.top && c.bottom){
+    say(...pairColor(c.top, c.bottom));
+    const dL = Math.abs(mainLch(c.top).L - mainLch(c.bottom).L);
+    if (me.contrast === "high") s += Math.min(dL,60)/60*.4;
+    if (me.contrast === "low" && dL > 40) s -= (dL-40)/60*.5;
+    const from = echo(c.top,c.bottom) ? c.top : echo(c.bottom,c.top) ? c.bottom : null;
+    if (from) say(patterned(from) ? .35 : .15, patterned(from) ? "a color in the print is picked up again" : "");
+  }
+  const shoe = mainLch(c.shoes), leg = mainLch(legs);
+  const tied = gapE(shoe,mainLch(body)) < 16 || gapE(shoe,leg) < 16 || echo(body,c.shoes) || echo(legs,c.shoes);
+  if (tied) say(.4, shoe.L < 35 ? `the ${(c.shoes.colors||[])[0]||"dark"} shoes tie in with the rest` : "");
+  else if (shoe.L < 35 && leg.L > 75) s -= .5; // dark shoes under pale legs with nothing dark above
+  const loud = items.filter(i=>!isNeutral(i)).length; if (loud > 2) s -= (loud-2)*1.2;
+
+  // the pieces belong to the same kind of outfit
+  if (c.top && c.bottom){
+    const t = c.top, b = c.bottom, shorts = isShorts(b);
+    if (shorts) s += {office:-3,formal:-5,evening:-1.6,smart:-.8,party:-.5}[id] || 0;
+    if (isGraphic(t)) s += {office:-2.5,formal:-4,evening:-1.2,smart:-.7,casual:.3}[id] || 0;
+    else if (isTee(t)) s += {office:-1.2,formal:-3,evening:-.5}[id] || 0;
+    if (isCargo(b)) s += {office:-1.5,formal:-3,evening:-.7,smart:-.4,casual:.2}[id] || 0;
+    if (isDressShirt(t) && (shorts || isCargo(b))) s -= 1.6;
+    if (shorts && t.sleeves === "long") s -= .7;
+    if (shorts && (t.warmth||2) > 2) s -= .8;
+    if (!isTee(t) && /chino|trouser|slack/.test(b.subtype||"") && !shorts && ["smart","office","evening","party"].includes(id)) say(.6, "a shirt with chinos suits the plan");
+    if (["relaxed","oversized"].includes(t.fit) && ["relaxed","oversized"].includes(b.fit)) s -= .4;
+  }
+
+  // the person
+  say(...me.face(body));
+  for (const i of [c.top,c.bottom,c.dress].filter(Boolean)) { s += me.cut(i); if (j.pref && i.fit === j.pref) s += .15; }
+  s += wishScore(items, j.wish) + j.liked(items.map(i=>i.id));
+
+  // the weather
   for (const i of items){
     if (need.hot && i.category!=="shoes" && i.warmth > 2) s -= (i.warmth-2)*2;
-    if (need.hot && ["linen","cotton","chambray"].some(x=>(i.fabric||"").includes(x))) s += .6;
-    if (!need.hot && need.t < 20 && i.category!=="shoes" && i.warmth < 2) s -= 1;
-    if (need.rain && i.category==="shoes" && ["suede","canvas"].some(x=>(i.fabric||"").includes(x))) s -= 3;
-    if (need.rain && i.category==="shoes" && /white|cream|beige/.test((i.colors||[]).join(" "))) s -= 1.5;
-    const ago = daysAgo(i.lastWorn); if (ago < 3) s -= (3-ago)*1.5;
+    if (need.t < 20 && i.category!=="shoes" && i.warmth < 2) s -= 1;
+    if (need.rain && i.category==="shoes" && ["suede","canvas"].some(x=>(i.fabric||"").includes(x))) s -= 1.5;
+    if (need.rain && i.category==="shoes" && mainLch(i).L > 80) s -= 1;
+    const ago = daysAgo(i.lastWorn); if (ago < 3) s -= (3-ago)*(i.category==="shoes" ? .3 : i.category==="bottom" ? .8 : 1.5);
   }
-  const loud = items.filter(i=>!isNeutral(i)).length; if (loud > 2) s -= (loud-2)*1.5; if (loud === 1) s += .5;
-  const key = comboKey(c), fb = S.feedback.get(key); if (fb === 1) s += 2; if (fb === -1) s -= 6;
-  return s + Math.random()*1.2;
+  if (c.bottom && isShorts(c.bottom)) s += need.hot ? .5 : need.t < 18 ? -3 : need.t < 23 ? -1 : 0;
+  if (c.top && need.hot) s += c.top.sleeves === "short" ? .4 : c.top.sleeves === "long" ? -.4 : 0;
+
+  const fb = S.feedback.get(comboKey(c)); if (fb === 1) s += 1.5; if (fb === -1) s -= 6;
+  return {s: s + Math.random()*.25, why: why.sort((a,b)=>b[0]-a[0]).slice(0,2).map(x=>x[1])};
 }
 const comboKey = c => [c.top,c.bottom,c.dress,c.shoes].filter(Boolean).map(i=>i.id).sort().join("_");
 function withLayers(c, items, need){
   const outs = items.filter(i=>i.category==="outerwear");
-  if (need.outer && outs.length){
-    const f = comboItems(c).reduce((a,i)=>a+i.formality,0)/comboItems(c).length;
-    const best = outs.map(o=>({o, d:Math.abs(o.formality-f) + (daysAgo(o.lastWorn)<2?1:0) + Math.random()*.5 + (need.low<15 ? -(o.warmth)*.3 : 0)})).sort((a,b)=>a.d-b.d)[0];
-    return {...c, outer:best.o};
+  if (!need.outer || !outs.length) return c;
+  const f = comboItems(c).reduce((a,i)=>a+(i.formality||2),0)/comboItems(c).length, body = c.top||c.dress;
+  const rate = o => pairColor(o,body)[0] + (c.bottom ? pairColor(o,c.bottom)[0]*.6 : 0) - Math.abs((o.formality||2)-f) - (daysAgo(o.lastWorn)<2 ? .6 : 0) + (need.t<15 ? (o.warmth||2)*.3 : 0);
+  return {...c, outer:outs.map(o=>[rate(o),o]).sort((a,b)=>b[0]-a[0])[0][1]};
+}
+/* Best first, but no single piece takes over the list, and a top and bottom appear once with their best shoes. */
+function varied(list, n, topMax, bottomMax){
+  const used = new Map(), pairs = new Set(), out = [];
+  for (const x of list){
+    const a = (x.c.top||x.c.dress).id, b = x.c.bottom && x.c.bottom.id, pair = a+"_"+(b||"");
+    if (pairs.has(pair) || (used.get(a)||0) >= topMax || (b && (used.get(b)||0) >= bottomMax)) continue;
+    pairs.add(pair); used.set(a,(used.get(a)||0)+1); if (b) used.set(b,(used.get(b)||0)+1); out.push(x);
+    if (out.length === n) break;
   }
-  return c;
+  return out;
+}
+function rankOutfits(items, occ, need, extra){
+  const j = judge(occ, need, extra);
+  const all = baseCombos(items).filter(compatible).map(c=>({c, ...scoreCombo(c,j)})).sort((a,b)=>b.s-a.s);
+  return varied(all, 24, 3, 7).map(x=>({...x, c:withLayers(x.c, items, need)}));
+}
+// Three to show without Claude: always different tops, and different bottoms unless that means a clearly worse outfit
+function topThree(ranked){
+  const out = [], left = [...ranked], topOf = x => (x.c.top||x.c.dress).id, legsOf = x => x.c.bottom && x.c.bottom.id;
+  while (out.length < 3 && left.length){
+    const worth = x => x.s - out.filter(o=>legsOf(o) && legsOf(o)===legsOf(x)).length*1.2;
+    left.sort((a,b)=>worth(b)-worth(a)); const x = left.shift(); out.push(x);
+    for (let i=left.length-1;i>=0;i--) if (topOf(left[i])===topOf(x)) left.splice(i,1);
+  }
+  return out;
 }
 function itemLine(i){ return `${i.id} | ${i.name} | ${i.category}${i.subtype?"/"+i.subtype:""} | ${(i.colors||[]).join("/")} | ${i.pattern} | dressiness ${i.formality} | warmth ${i.warmth} | ${i.fabric||"?"}${i.fit&&i.fit!=="n/a"?" | "+i.fit:""}`; }
 function profileText(){
   const p = S.profile || {}, a = p.analysis || {};
   const parts = [];
+  if (a.contrast) parts.push(`Contrast between skin, hair and eyes: ${a.contrast}`);
   if (a.undertone) parts.push(`Skin: ${a.skinTone||""}, ${a.undertone} undertone`);
   if (a.flatteringColors?.length) parts.push("Colors that suit them: "+a.flatteringColors.join(", "));
   if (a.colorsToLimit?.length) parts.push("Colors to use sparingly near the face: "+a.colorsToLimit.join(", "));
@@ -1025,16 +1201,16 @@ async function pickOutfit(){
   const btn = $("#pickBtn"), errEl = $("#pickErr"); errEl.textContent = "";
   const items = ready();
   const occ = OCCASIONS.find(o=>o.id===$("#occasion").value) || OCCASIONS[0];
-  const need = weatherNeeds();
-  let combos = baseCombos(items).filter(compatible);
+  const need = weatherNeeds(occ), extra = $("#extra").value.trim();
+  const ranked = rankOutfits(items, occ, need, extra), combos = ranked.map(x=>x.c);
   if (!combos.length){
     errEl.textContent = items.length ? "Not enough to make an outfit yet. You need shoes plus a top and bottom, or a dress." : "Add some clothes in the Closet tab first.";
     return;
   }
-  combos = combos.map(c=>({c, s:scoreCombo(c,occ,need)})).sort((a,b)=>b.s-a.s).slice(0,24).map(x=>withLayers(x.c, items, need));
   const accs = items.filter(i=>i.category==="accessory");
   // fallback: rule-based picks if Claude isn't available
-  const fallback = () => combos.slice(0,3).map((c,i)=>({combo:c, name:i?"Another option":"Today's pick", why:"Picked by your closet rules: dressiness fits the plan, suits the weather and avoids things worn in the last few days."}));
+  const cap = t => t.charAt(0).toUpperCase()+t.slice(1);
+  const fallback = () => topThree(ranked).map((x,i)=>({combo:x.c, name:i?"Another option":"Today's pick", why:x.why.length ? cap(x.why.join(", and "))+"." : "The best match for the plan and the weather from what's clean."}));
   if (!S.sample){ showPicks(fallback()); return; }
   busy(btn, true, "Picking…");
   const w = S.weather;
@@ -1043,25 +1219,30 @@ async function pickOutfit(){
 Occasion: ${occ.label}
 Weather: ${w ? `${w.tempC}°C now, high ${w.high}°C, low ${w.low}°C, rain chance ${w.rainChance}%, humidity ${w.humidity}%. ${w.summary||""}` : "unknown, assume warm"}
 Needs: ${need.outer?"a jacket or layer":"no jacket"}${need.rain?", rain-friendly":""}${need.hot?", hot so keep it breathable":""}
-Extra request: ${$("#extra").value.trim()||"none"}
+Extra request (this comes first): ${extra||"none"}
 
 About the person:
 ${profileText()}
 
-Candidate outfits (already checked to work together; pick from these only):
-${combos.map((c,i)=>`#${i}: `+comboItems(c).map(x=>x.name+" ["+(x.colors||[]).join("/")+", "+x.fabric+"]").join(" + ")).join("\n")}
+Candidate outfits, scored for color, occasion, weather and fit, best first (pick from these only):
+${ranked.map((x,i)=>`#${i} (${x.s.toFixed(1)}): `+comboItems(x.c).map(p=>`${p.name} [${(p.colors||[]).join("/")} ${p.colorHex||""}, ${p.pattern}, ${p.fabric}${p.fit&&p.fit!=="n/a"?", "+p.fit+" fit":""}${p.sleeves&&p.sleeves!=="unsure"&&p.category==="top"?", "+p.sleeves+" sleeves":""}]`).join(" + ")+(x.why.length?` | ${x.why.join("; ")}`:"")).join("\n")}
 
 Accessories available (optional, at most one per outfit):
 ${accs.map(itemLine).join("\n")||"none"}
 
-Choose the best 3 different candidates for today, best first. Consider color harmony with each other and with the person's coloring, the occasion, the weather and their stated likes and dislikes.
+Choose the best 3 for today, best first. Each must have a different top, use at least two different bottoms across the three unless the request rules that out, and they should feel like three different looks, not one look with small swaps.
+Judge like a stylist, not by the scores alone: do the main colors work together, is there one clear focus, does a print have calm pieces around it, do the shapes balance on this person, and does the color near the face suit their skin? Reject anything that looks accidental, such as almost-matching shades.
+In "why", name the actual colors or cut that make it work. Don't mention scores.
 Reply with only JSON: {"picks":[{"index":number,"accessoryId":string or null,"name":"a 2-5 word name for the look","why":"one or two sentences, plain and specific"}]}`;
   try {
     const r = await ask(prompt, {cache:false});
     const picks = (r.picks||[]).filter(p=>combos[p.index]).slice(0,3).map(p=>({
       combo:{...combos[p.index], acc: S.items.get(p.accessoryId) || null},
       name:String(p.name||"Today's pick").slice(0,60), why:String(p.why||"").slice(0,400)}));
-    showPicks(picks.length ? picks : fallback());
+    // keep three different tops even if Claude repeats one
+    const seen = new Set(), topOf = c => (c.top||c.dress).id, uniq = picks.filter(p=>!seen.has(topOf(p.combo)) && seen.add(topOf(p.combo)));
+    for (const x of uniq.length ? fallback() : []) if (uniq.length < 3 && !seen.has(topOf(x.combo))){ seen.add(topOf(x.combo)); uniq.push({...x, name:"Another option"}); }
+    showPicks(uniq.length ? uniq : fallback());
   } catch(e){
     errEl.textContent = errCopy(e) + (e.code==="cancelled"?"":" Showing picks from your closet rules instead.");
     showPicks(fallback());
@@ -1201,7 +1382,7 @@ $("#allClean").addEventListener("click", async ()=>{
 /* ---------------- weather ---------------- */
 function renderWeather(state, msg){
   const box = $("#weather"); box.replaceChildren();
-  const w = S.weather, need = weatherNeeds();
+  const w = S.weather, need = weatherNeeds(OCCASIONS.find(o=>o.id===$("#occasion").value));
   if (state === "loading"){ box.append(el("span",{class:"spin"}), el("span",{class:"muted",text:"Checking the weather…"})); return; }
   if (!w){
     box.append(el("div",{}, el("div",{class:"verdict",text: msg || "No weather yet."}),
@@ -1237,7 +1418,7 @@ function segInit(id, key){
 segInit("#segJacket","jacket"); segInit("#segRain","rain");
 for (const o of OCCASIONS) $("#occasion").append(el("option",{value:o.id,text:o.label}));
 { const saved = ls.get("occasion"); $("#occasion").value = OCCASIONS.some(o=>o.id===saved) ? saved : ([0,6].includes(new Date().getDay()) ? "casual" : "office"); }
-$("#occasion").addEventListener("change", ()=>ls.set("occasion",$("#occasion").value));
+$("#occasion").addEventListener("change", ()=>{ ls.set("occasion",$("#occasion").value); if (S.weather) renderWeather(); });
 $("#pickBtn").addEventListener("click", pickOutfit);
 
 /* ---------------- trip packing ---------------- */
@@ -1360,7 +1541,7 @@ Reply with only JSON: {"items":[{"name":"specific, e.g. White leather minimal sn
 });
 
 /* ---------------- me ---------------- */
-const SHOTS = [["front","Full body, front"],["side","Full body, side"],["face","Face in daylight"]];
+const SHOTS = [["front","Full body, front"],["back","Full body, back"],["face","Face in daylight"],["side","Full body, side (optional)"]];
 function renderShots(){
   const box = $("#shots"); box.replaceChildren();
   const ph = S.profile.photos || {};
@@ -1388,17 +1569,25 @@ async function saveShot(k, f){
 }
 $("#analyzeMe").addEventListener("click", async ()=>{
   const btn=$("#analyzeMe"), err=$("#meErr"); err.textContent="";
-  const ph = S.profile.photos||{}, ids = SHOTS.map(([k])=>ph[k]).filter(Boolean);
+  const ph = S.profile.photos||{}, have = SHOTS.filter(([k])=>ph[k]), ids = have.map(([k])=>ph[k]);
   if (!ids.length){ err.textContent = "Add at least one photo first."; return; }
   if (!S.canImages){ err.textContent = "Photo analysis isn't available here."; return; }
   busy(btn,true,"Looking…");
   try{
     const imgs = await Promise.all(ids.map(id=>fetch(blob(id)).then(r=>r.blob())));
-    const r = await ask(`These are photos the user took of themselves for a personal styling app (some of: full-body front, full-body side, face in daylight). Give a respectful, practical styling read focused only on clothing choices. Note if lighting may be skewing skin tone.
-Reply with only JSON: {"skinTone":"e.g. medium-deep","undertone":"warm|cool|neutral|olive","bodyShape":"neutral description of build and proportions, e.g. broad shoulders, long legs","flatteringColors":["6-8 specific colors"],"colorsToLimit":["2-4 colors"],"fitTips":["3-4 short, specific tips"],"summary":"2 sentences","confidence":"high|medium|low","caveat":"short note on lighting or photo quality, or empty"}`, {images:imgs, cache:false});
+    const r = await ask(`These are photos the user took of themselves for a personal styling app, in this order: ${have.map(([,l],i)=>`${i+1}. ${l}`).join(", ")}. Give a respectful, practical styling read focused only on clothing choices.
+Build: use the front and back views for shoulder, waist and hip balance and leg to torso length. Judge the body, not how loose the clothes are, and say so in the caveat if they hide it.
+Skin tone: read it from the face photo first. Allow for tinted indoor light, and lower the confidence if there is no daylight photo.${S.profile.height ? `\nHeight: ${S.profile.height}` : ""}
+Colors: name real clothing shades that suit the skin near the face, with a hex for each, across light, mid and dark. Use simple names that include a basic color word, such as "forest green".
+Reply with only JSON: {"skinTone":"e.g. medium-deep","undertone":"warm|cool|neutral|olive","contrast":"low|medium|high, between skin, hair and eyes","bodyShape":"neutral description of build and proportions, e.g. broad shoulders, long legs","flatteringColors":[{"name":"","hex":"#rrggbb"}, 8 to 10 of them],"colorsToLimit":[{"name":"","hex":"#rrggbb"}, 2 to 4 of them],"fitScores":{"top":{"slim":0,"regular":0,"relaxed":0,"oversized":0},"bottom":{"slim":0,"regular":0,"relaxed":0,"oversized":0}},"fitTips":["3-4 short, specific tips"],"summary":"2 sentences","confidence":"high|medium|low","caveat":"short note on lighting or photo quality, or empty"}
+fitScores: how much each cut flatters this build, from -1 (unflattering) to 1 (very flattering).`, {images:imgs, cache:false});
+    const named = (l,n) => (Array.isArray(l)?l:[]).map(x=>typeof x==="string"?{name:x}:x).filter(x=>x&&x.name).slice(0,n).map(x=>({name:String(x.name).replace(/,/g," ").slice(0,40), hex:/^#[0-9a-f]{6}$/i.test(x.hex||"")?x.hex.toLowerCase():null}));
+    const good = named(r.flatteringColors,10), limit = named(r.colorsToLimit,6), fitScores = {};
+    for (const k of ["top","bottom"]) fitScores[k] = Object.fromEntries(["slim","regular","relaxed","oversized"].map(f=>[f, Math.max(-1,Math.min(1,Number(((r.fitScores||{})[k]||{})[f])||0))]));
     await saveProfilePatch({analysis:{
       skinTone:String(r.skinTone||""), undertone:String(r.undertone||""), bodyShape:String(r.bodyShape||""),
-      flatteringColors:(r.flatteringColors||[]).map(String).slice(0,10), colorsToLimit:(r.colorsToLimit||[]).map(String).slice(0,6),
+      flatteringColors:good.map(x=>x.name), colorsToLimit:limit.map(x=>x.name),
+      colorHexes:Object.fromEntries([...good,...limit].filter(x=>x.hex).map(x=>[x.name,x.hex])), contrast:["low","medium","high"].includes(r.contrast)?r.contrast:"", fitScores,
       fitTips:(r.fitTips||[]).map(String).slice(0,5), summary:String(r.summary||""), confidence:String(r.confidence||""), caveat:String(r.caveat||""), at:Date.now()}});
   }catch(e){ err.textContent = e.code ? errCopy(e) : "Couldn't analyze the photos. Try again."; }
   finally{ busy(btn,false); }
@@ -1409,12 +1598,14 @@ function renderProfile(){
   if (!a){ box.append(el("p",{class:"muted",style:"margin:0",text:"Add photos and tap Analyze to see which colors and fits suit you."})); }
   else {
     const editable = (k, label, val) => { const i = el("input",{value:val,style:"width:100%;background:transparent;border:0;border-bottom:1px solid var(--line);padding:2px 0;color:var(--ink)","aria-label":label});
-      i.addEventListener("change", ()=>{ const v = i.value; const list = Array.isArray(a[k]); saveProfilePatch({analysis:{...a,[k]: list ? v.split(",").map(s=>s.trim()).filter(Boolean) : v}}).then(()=>toast("Saved")).catch(()=>toast("Couldn't save.")); });
+      i.addEventListener("change", ()=>{ const v = i.value; const list = Array.isArray(a[k]); saveProfilePatch({analysis:{...a,[k]: list ? v.split(k==="fitTips"?";":",").map(s=>s.trim()).filter(Boolean) : v}}).then(()=>toast("Saved")).catch(()=>toast("Couldn't save.")); });
       return [el("dt",{text:label}), el("dd",{}, i)]; };
-    box.append(el("p",{style:"margin-top:0",text:a.summary}),
+    const shades = (list,label) => { const known = (list||[]).map(n=>[n,(a.colorHexes||{})[n]||nameHex(n)]).filter(x=>x[1]);
+      return known.length ? el("p",{class:"shades"}, el("span",{class:"small muted",text:label}), known.map(([n,h])=>el("span",{class:"sw",style:`background:${h}`,title:n,role:"img","aria-label":n}))) : null; };
+    box.append(...[el("p",{style:"margin-top:0",text:a.summary}), shades(a.flatteringColors,"Suits you"), shades(a.colorsToLimit,"Use sparingly")].filter(Boolean),
       el("dl",{}, editable("skinTone","Skin tone",a.skinTone), editable("undertone","Undertone",a.undertone), editable("bodyShape","Build",a.bodyShape),
         editable("flatteringColors","Colors that suit you",(a.flatteringColors||[]).join(", ")), editable("colorsToLimit","Use sparingly",(a.colorsToLimit||[]).join(", ")),
-        editable("fitTips","Fit tips",(a.fitTips||[]).join(", "))),
+        editable("fitTips","Fit tips",(a.fitTips||[]).join("; "))),
       el("p",{class:"small muted",text:"Edit anything that looks wrong. Outfit picks use what's here." + (a.caveat ? " Note: "+a.caveat : "")}));
   }
   for (const [id,k] of [["#pCity","city"],["#pHeight","height"],["#pFit","fit"],["#pWeek","week"],["#pLove","love"],["#pAvoid","avoid"]]){
