@@ -1482,7 +1482,7 @@ function openLook(id){
     return el("li",{}, el("button",{onclick:()=>showLooksWith(key),"aria-label":`${name}. ${n===1?"Only in this outfit":`Show all ${n} outfits with this`}`}, img, el("span",{}, name, note ? el("small",{text:note}) : null), el("em",{text:n_(n,"outfit")}))); };
   $("#sheet").replaceChildren(el("div",{class:"lookview"},
     poster(l, true),
-    el("div",{}, el("h2",{style:"margin:0",text:l.name}), el("p",{class:"muted",style:"margin:4px 0 0",text:`${l.group}. ${lookState(l)}.`}),
+    el("div",{}, el("h2",{style:"margin:0",text:l.name}), el("p",{class:"muted",style:"margin:4px 0 0",text:`${l.group}. ${lookState(l)}.${l.check?.ok ? " Passed the Haiku check." : ""}`}),
       l.tip ? el("p",{text:l.tip}) : null,
       el("p",{class:"small muted",style:"margin:14px 0 0",text:"Tap a piece to see every outfit that uses it."}),
       el("ul",{class:"pieces"},
