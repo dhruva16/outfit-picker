@@ -73,12 +73,31 @@ function parseJsonLoose(text) {
   return undefined;
 }
 // Calls Claude Code in headless mode (`claude -p`), using your Claude Code sign-in. No API key needed.
-function runClaude(args, cwd) {
+// Claude 2 (its own folder) does the work. Claude 1 (the everyday sign-in, ~/.claude) steps in only while
+// Claude 2 is signed out, never because of a usage limit or any other error.
+const MAIN_DIR = path.join(os.homedir(), ".claude");
+const APP_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude-account2");
+let usingMain = false;
+async function runClaude(args, cwd) {
+  try {
+    const out = await runAs(APP_DIR, args, cwd);
+    if (usingMain) { usingMain = false; console.log("  Claude 2 is signed in again, using it"); }
+    return out;
+  } catch (e) {
+    if (e.code !== "no_claude" || !e.signedOut || path.resolve(APP_DIR) === MAIN_DIR) throw e;
+    if (!usingMain) { usingMain = true; console.log("  Claude 2 isn't signed in, using Claude 1"); }
+    // Claude 1 has personal instructions, hooks and connectors: keep them out of the app's requests.
+    return runAs(MAIN_DIR, [...args, "--setting-sources", "", "--strict-mcp-config"], cwd);
+  }
+}
+const SIGNED_OUT = /not logged in|\/login\b|log ?in again|authentication_error|failed to authenticate|oauth token|invalid api key/i;
+function runAs(dir, args, cwd) {
   return new Promise((resolve, reject) => {
     const env = { ...process.env };
-    // Always use the second account's Claude Code sign-in, never an API key or the main account.
+    // Always use a Claude Code sign-in, never an API key.
     delete env.ANTHROPIC_API_KEY; delete env.ANTHROPIC_AUTH_TOKEN; delete env.CLAUDE_CODE_OAUTH_TOKEN;
-    env.CLAUDE_CONFIG_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude-account2");
+    // The everyday sign-in is only found when no folder is named.
+    if (dir === MAIN_DIR) delete env.CLAUDE_CONFIG_DIR; else env.CLAUDE_CONFIG_DIR = dir;
     const child = spawn(CLAUDE_BIN, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
     let out = "", err = "";
     const timer = setTimeout(() => { child.kill("SIGTERM"); reject({ code: "upstream_error", message: "Claude Code took too long" }); }, 240000);
@@ -88,6 +107,8 @@ function runClaude(args, cwd) {
     child.on("close", () => {
       clearTimeout(timer);
       let j; try { j = JSON.parse(out); } catch {}
+      const said = String(j ? (j.is_error ? j.result || err : "") : err || out);
+      if (SIGNED_OUT.test(said)) return reject({ code: "no_claude", signedOut: true, message: "Claude isn't signed in" });
       if (!j) return reject({ code: "upstream_error", message: (err || out || "Claude Code failed").slice(0, 300) });
       if (j.is_error) {
         const msg = String(j.result || err || "");

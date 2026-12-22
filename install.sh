@@ -68,7 +68,7 @@ fi
 say "Claude Code found at $CLAUDE"
 
 # Outfit Picker uses your SECOND Claude account, kept in its own folder.
-# Your main account (plain `claude`, ~/.claude) is never touched.
+# Your main account (plain `claude`, ~/.claude) is only used while the second one is signed out.
 ACCOUNT_DIR="$HOME/.claude-account2"
 mkdir -p "$ACCOUNT_DIR"
 c2() { env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR="$ACCOUNT_DIR" "$CLAUDE" "$@"; }

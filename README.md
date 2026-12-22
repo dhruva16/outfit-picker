@@ -45,6 +45,6 @@ Reading and rebuilding run in the app's background service, so you can close the
 
 ## Notes
 
-- Tagging, outfit picks, analysis and suggestions run through Claude Code (`claude -p`) signed in to your **second** Claude account, kept separately in `~/.claude-account2`. Your main account (`claude`, `~/.claude`) is never used or changed. No API key is used. To use the second account yourself in Terminal, run `claude2`. Change `CLAUDE_MODEL` in `.env` to switch models (sonnet, opus, haiku).
+- Tagging, outfit picks, analysis and suggestions run through Claude Code (`claude -p`) signed in to your **second** Claude account, kept separately in `~/.claude-account2`. If that account is signed out, the app uses your main account (`claude`, `~/.claude`) until you sign it in again. It doesn't switch when the second account reaches its usage limit. No API key is used. To use the second account yourself in Terminal, run `claude2`. Change `CLAUDE_MODEL` in `.env` to switch models (sonnet, opus, haiku).
 - Weather comes from Open-Meteo (free, no key).
 - The server only listens on your own computer (127.0.0.1), so other devices on your network can't open it.

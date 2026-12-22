@@ -10,6 +10,10 @@ A local wardrobe app: Node server with no framework, one HTML page, `claude -p` 
 - Node may not be on PATH. Use `~/.outfit-picker/node/bin/node`.
 - To test safely, copy the app and its `data` to a temp folder, link `node_modules` and `py`, and run it with another `PORT` and the service's `CLAUDE_BIN`, `PATH` and `CLAUDE_CONFIG_DIR`.
 
+## Claude accounts
+
+`runClaude` uses `~/.claude-account2` (Claude 2). Only if that is signed out does it use `~/.claude` (Claude 1), with `--setting-sources "" --strict-mcp-config` so personal instructions, hooks and connectors stay out of the app's prompts. Usage limits never trigger the switch.
+
 ## Photo flow (server.js, prompts in studio.js, pixels in photos.js)
 
 1. **Read** `scanItem`: Haiku gets the photo plus a sheet of it turned four ways (A to D), and returns which way is up and all the details. Hidden sleeves must come back as `unsure`. `originalId` is never changed; the straightened copy is `uprightId`.
