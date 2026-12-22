@@ -206,7 +206,7 @@ details summary{cursor:pointer;font:800 21px/1.15 var(--display);font-stretch:10
 .cand .m{font-weight:700}
 
 /* Overview: the closet hung up by colour */
-.rail{display:flex;align-items:flex-start;margin-top:26px;padding:0 64px;border-top:7px solid var(--ink);border-radius:4px}
+.rail{display:flex;align-items:flex-start;margin-top:26px;padding:0 64px;border-top:7px solid var(--ink)}
 .rail button{flex:1 1 0;min-width:0;height:210px;border:0;background:none;padding:0;cursor:pointer;position:relative;transition:transform .4s var(--out)}
 .rail img{position:absolute;top:6px;left:50%;width:150px;max-width:none;height:190px;object-fit:contain;object-position:50% 0;transform:translateX(-50%);filter:drop-shadow(3px 5px 5px rgba(23,32,92,.3))}
 .rail button:is(:hover,:focus-visible){transform:translateY(12px) scale(1.12);z-index:2}
@@ -216,7 +216,7 @@ details summary{cursor:pointer;font:800 21px/1.15 var(--display);font-stretch:10
 @media (max-width:760px){.cols2{grid-template-columns:1fr}.cols2>div+div h3:first-child{margin-top:44px}}
 .bars{display:grid;gap:9px}
 .bar{display:grid;grid-template-columns:112px 1fr 30px;gap:12px;align-items:center;font-size:15px;font-weight:600}
-.bar .track{height:20px;border-radius:0 6px 6px 0;box-shadow:inset 2px 0 0 var(--line)}
+.bar .track{height:20px;background:linear-gradient(var(--line),var(--line)) 0/2px 100% no-repeat}
 .bar .fill{height:100%;background:#1E8F5E;border-radius:0 6px 6px 0}
 .bar .muted{font-variant-numeric:tabular-nums;color:var(--ink)}
 .mini{display:flex;gap:12px;overflow-x:auto;padding:4px 4px 10px;scrollbar-width:thin}
@@ -1283,7 +1283,7 @@ function renderPick(){
   if (!p) return;
   const key = comboKey(p.combo), fb = S.feedback.get(key);
   info.append(
-    el("div",{class:"pickname",text:p.name}),
+    el("h2",{class:"pickname",text:p.name}),
     el("p",{class:"why",text:p.why}),
     el("p",{class:"small",text: comboItems(p.combo).map(i=>i.name).join(", ")}),
     el("div",{class:"row"},
@@ -1465,14 +1465,14 @@ function renderHero(step){
   const box = $("#mainBoard"), info = $("#pickInfo"), list = heroList();
   if (!list.length){
     box.className = "board"; box.replaceChildren();
-    info.replaceChildren(el("div",{class:"pickname",text:"What are you wearing today?"}), el("p",{class:"why",text:"Say where you're going and get three outfits from your own closet."})); return;
+    info.replaceChildren(el("h2",{class:"pickname",text:"What are you wearing today?"}), el("p",{class:"why",text:"Say where you're going and get three outfits from your own closet."})); return;
   }
   let at = list.findIndex(l=>l.id===heroId);
   if (at < 0) at = new Date().getDate() % list.length; else if (step) at = (at+step) % list.length; else if (box.classList.contains("you")) return;
   const l = list[at]; heroId = l.id; roomColor = lookPaper.get(l.id) || PAPERS[0]; paintRoom();
   const img = el("img",{src:blob(l.cut),alt:`You wearing ${l.name}`,class:step?"arrive":null});
   box.className = "you"; box.replaceChildren(img); $("#alts").replaceChildren();
-  info.replaceChildren(el("div",{class:"pickname",text:l.name}),
+  info.replaceChildren(el("h2",{class:"pickname",text:l.name}),
     el("p",{class:"why",text:[...(l.other||[]),...(l.buy||[]),...(l.itemIds||[]).map(i=>S.items.get(i)?.name)].filter(Boolean).join(", ")+"."}),
     el("div",{class:"row"}, lookNeeds(l).length ? el("button",{class:"btn primary",onclick:()=>openLook(l.id),text:"See the pieces"}) : el("button",{class:"btn primary",onclick:()=>wearLook(l),text:"Wear this"}),
       list.length > 1 ? el("button",{class:"btn ghost",onclick:()=>renderHero(1),text:"Show another"}) : null));
