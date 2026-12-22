@@ -57,6 +57,8 @@ Batch drawing lives in `~/.outfit-picker/render-queue/`: `plan.py` writes `jobs.
 
 `cut` comes from running the finished picture through `@imgly/background-removal-node` (run it from `~/.outfit-picker`), tightening the alpha and trimming to the figure. A look without `cut` still shows, as a plain rectangle, but never opens Today.
 
+Pointing at a piece on a figure lights it up and shows its details (`bodyMap`, `lightPiece`, `showPeek`). It relies on every figure having the same pose: places are given in body heights from the middle of the head, and the hem, jacket opening and cuffs are found by colour. A new base photo means measuring those numbers again. Pieces without a closet photo get a picture from `data/users/local/pieces/<id>` (`name`, `image`), made by `render-queue/pieces.js`. On Today, clicking the outfit opens it; picks use the matching look (`lookFor`).
+
 The page's look is described in `DESIGN.md`. Follow it.
 
 ### Next improvements, not started

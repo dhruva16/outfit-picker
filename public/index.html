@@ -89,6 +89,16 @@ label.f input[type=color]{height:46px;padding:4px;cursor:pointer}
 .poster{position:relative;display:block;background:var(--c,var(--room));border-radius:22px;transition:background-color .4s var(--out)}
 .poster::after{content:"";position:absolute;left:24%;right:20%;bottom:3%;height:4%;border-radius:50%;background:radial-gradient(closest-side,rgba(23,32,92,.42),transparent)}
 .poster img{position:absolute;z-index:1;left:0;right:0;bottom:5%;margin:auto;width:auto;max-width:92%;height:101%;object-fit:contain;object-position:bottom;transform-origin:50% 100%;transition:transform .5s var(--out)}
+.poster canvas{position:absolute;z-index:2;left:0;right:0;bottom:5%;margin:auto;width:auto;max-width:92%;height:101%;object-fit:contain;object-position:bottom;pointer-events:none;filter:drop-shadow(0 6px 10px rgba(23,32,92,.35))}
+.poster img{transition:transform .5s var(--out),opacity .18s}
+.poster img.faded{opacity:.3}
+.peek{position:fixed;z-index:200;display:none;gap:14px;align-items:center;width:max-content;max-width:min(340px,calc(100vw - 16px));padding:12px 18px 12px 12px;border-radius:22px;background:#fff;box-shadow:0 14px 40px rgba(23,32,92,.3);pointer-events:none}
+.peek.on{display:flex}
+.peek :is(img,i){flex:none;width:96px;height:112px;object-fit:contain;border-radius:14px;background-color:var(--wash)}
+.peek b{display:block;font-size:17px;line-height:1.2;margin-bottom:4px}
+.peek span{display:block;font-size:14px;line-height:1.35}
+.figure{position:absolute;inset:0;z-index:1;border:0;padding:0;background:none;cursor:pointer}
+#mainBoard.open{cursor:pointer}
 .poster.flat{overflow:hidden}
 .poster.flat::after{content:none}
 .poster.flat img{inset:0;width:100%;max-width:none;height:100%;object-fit:cover}
@@ -149,7 +159,6 @@ details summary{cursor:pointer;font:800 21px/1.15 var(--display);font-stretch:10
 @media (max-width:560px){.lookgrid{grid-template-columns:1fr 1fr;gap:36px 12px}}
 .look{padding:0;border:0;background:none;text-align:left;cursor:pointer;display:block;align-self:start}
 .look .poster{aspect-ratio:3/4.3}
-.look:hover .poster img{transform:scale(1.045) rotate(-1.2deg)}
 .look:focus-visible{border-radius:22px}
 .look b{display:block;margin-top:12px;font-size:17px;line-height:1.2}
 .look>span:last-child{font-size:14px;color:var(--muted)}
@@ -529,7 +538,7 @@ const LocalDownloads = {
   async save({filename, data}){ const a = document.createElement("a"); a.href = URL.createObjectURL(data); a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href), 5000); }
 };
 function groupDocs(docs){
-  const pre = "data/users/local/", out = {items:[], favorites:[], history:[], feedback:[], looks:[], profile:null};
+  const pre = "data/users/local/", out = {items:[], favorites:[], history:[], feedback:[], looks:[], pieces:[], profile:null};
   for (const [k,v] of Object.entries(docs)){
     if (!k.startsWith(pre)) continue;
     const [col, id] = k.slice(pre.length).split("/");
@@ -550,6 +559,7 @@ async function refresh(){
     S.profile = g.profile || {}; S.profileLoaded = true;
     S.history = g.history.sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,60);
     S.looks = g.looks.filter(l=>!l.hidden).sort((a,b)=>(a.order||0)-(b.order||0));
+    S.pieceImg = new Map(g.pieces.map(p=>[p.name,p.image]));
     paintLooks();
     S.favs = g.favorites.sort((a,b)=>(b.at||0)-(a.at||0));
     S.feedback = new Map(g.feedback.map(f=>[f.id, f.vote]));
@@ -565,7 +575,7 @@ $("#dateLbl").textContent = new Date().toLocaleDateString(undefined,{weekday:"lo
 const S = {
   db:null, assets:null, sample:null, downloads:null, uid:null,
   items:new Map(), itemsLoaded:false, profile:{}, profileLoaded:false,
-  history:[], favs:[], looks:[], lookFilter:"All", wear:[], lookJacket:null, lookShirt:null, feedback:new Map(),
+  history:[], favs:[], looks:[], lookFilter:"All", wear:[], pieceImg:new Map(), lookJacket:null, lookShirt:null, feedback:new Map(),
   weather:null, jacket:"auto", rain:"auto",
   picks:[], pickIdx:0, filter:"all", canImages:false, canWeb:false, cleanup:false, studio:false, job:null
 };
@@ -859,9 +869,100 @@ function openItem(id, opts={}){
   }
   $("#scrim").classList.add("on"); $("#sheet").scrollTop = 0;
 }
-function closeSheet(){ $("#scrim").classList.remove("on"); }
+function closeSheet(){ $("#scrim").classList.remove("on"); hidePeek(); }
 $("#scrim").addEventListener("click", e=>{ if (e.target.id==="scrim") closeSheet(); });
 addEventListener("keydown", e=>{ if (e.key==="Escape") closeSheet(); });
+
+/* ---------------- hover a piece on the figure ---------------- */
+// Every rendered figure has the same pose, so each piece's place is known. The hem, the open front and the
+// cuffs are then found in the picture itself. u: across from the middle of the head, v: down, both in body heights.
+const bodyMaps = new Map();
+function bodyMap(l, img){
+  if (bodyMaps.has(l.cut)) return bodyMaps.get(l.cut);
+  const h = 300, w = Math.round(h*img.naturalWidth/img.naturalHeight), c = document.createElement("canvas"); c.width = w; c.height = h;
+  const g = c.getContext("2d",{willReadFrequently:true}); g.drawImage(img,0,0,w,h);
+  const d = g.getImageData(0,0,w,h).data; let sx = 0, n = 0;
+  for (let y=0; y<h*.07; y++) for (let x=0; x<w; x++) if (d[(y*w+x)*4+3]>128){ sx += x; n++; }
+  const mid = sx/n, at = (u,v) => { const x0 = Math.round(mid+u*h), y0 = Math.round(v*h), o = [0,0,0]; let k = 0;
+    for (let y=y0-1; y<=y0+1; y++) for (let x=x0-1; x<=x0+1; x++) if (x>=0 && x<w && y>=0 && y<h && d[(y*w+x)*4+3]>128){ for (let i=0;i<3;i++) o[i] += d[(y*w+x)*4+i]; k++; }
+    return k ? o.map(x=>x/k) : null; };
+  const far = (a,b) => a && b ? Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]) : 0, middle = a => [...a].sort((x,y)=>x-y)[a.length>>1];
+  const smooth = a => a.map((_,i)=>middle(a.slice(Math.max(0,i-2),i+3)));
+  const edge = (u,lo,hi,usual) => { let best = 14, y = usual; for (let v=lo; v<=hi; v+=.0034){ const f = far(at(u,v-.009),at(u,v+.009)) - Math.abs(v-usual)*260; if (f>best){ best = f; y = v; } } return y; };
+  const span = (from,to,step,f) => { const a = []; for (let x=from; x<=to+1e-6; x+=step) a.push(f(x)); return smooth(a); };
+  const pick = (a,from,step) => x => a[Math.max(0,Math.min(a.length-1,Math.round((x-from)/step)))];
+  const names = lookPieces(l), of = k => names.filter(n=>pieceKind(n)===k), tops = of("top");
+  const under = tops.length>1 ? tops.find(n=>/\btee\b/i.test(n)) || tops[1] : tops[0], over = tops.length>1 ? tops.find(n=>n!==under) : of("outerwear")[0];
+  const short = /shorts/i.test(pieceName(of("bottom")[0]||"")), zip = !!over && /quarter zip/i.test(over);
+  const hem = pick(span(-.09,.03,.01,u=>edge(u,.47,.57,.52)),-.09,.01);
+  const cuffL = short ? .868 : middle(span(-.05,-.01,.01,u=>edge(u,.86,.915,.885))), cuffR = short ? .897 : middle(span(.05,.09,.01,u=>edge(u,.895,.945,.922)));
+  let left = v => -.045-(v-.16)*.14, right = v => v<.2 ? .012-(v-.15)*.24 : -.005;
+  const mean = pts => { const a = pts.map(p=>at(...p)).filter(Boolean); return a.length ? [0,1,2].map(i=>middle(a.map(x=>x[i]))) : null; };
+  if (over && !zip){
+    const outer = mean([[.05,.3],[.06,.36],[.08,.3],[.05,.42],[-.11,.32],[.09,.36]]), inner = mean([[-.035,.2],[-.04,.27],[-.04,.33],[-.045,.4],[-.045,.45]]), cut = far(outer,inner)*.5;
+    if (cut > 22){
+      // walk in from the jacket until the colour jumps and stays changed, so seams and shading don't count
+      const scan = (v,from,dir,usual) => { const seen = []; for (let u=from-dir*.012,i=0; i<26; i++,u+=dir*.0034){ const p = at(u,v); if (!p) continue;
+        const base = seen.length>2 && [0,1,2].map(k=>seen.slice(-5).reduce((t,x)=>t+x[k],0)/Math.min(5,seen.length));
+        if (base && far(p,inner)<far(p,outer) && far(p,base)>cut*.7 && far(at(u+dir*.012,v),base)>cut*.7 && far(at(u+dir*.02,v),base)>cut*.7) return u; seen.push(p); } return usual; };
+      // the edge runs nearly straight, so rows far off the rest follow the rest
+      const line = (usual,off,dir) => { const a = span(.17,.52,.01,v=>scan(v,usual(v)+off,dir,usual(v))-usual(v)), m = middle(a); return pick(a.map((x,i)=>usual(.17+i*.01)+(Math.abs(x-m)>.018 ? m : x)),.17,.01); };
+      left = line(left,-.035,1); right = line(right,.03,-1);
+    }
+  }
+  // Bare arms and hands aren't clothes
+  const skin = mean([[-.02,.05],[0,.05],[.02,.075],[-.03,.08],[.0,.125]]), sleeve = mean([[.09,.25],[.1,.28],[-.09,.24]]), leg = mean([[-.06,.6],[.05,.62],[-.05,.63],[.06,.65]]);
+  const bare = !of("outerwear").length && (/\btee\b|t-shirt|short-sleeve|floral|navy striped|rust|polo/i.test(over||"") || (!over && /\btee\b|t-shirt|short-sleeve|floral|navy striped|rust|polo/i.test(pieceName(under||""))));
+  const isSkin = (u,v) => { if (v>.62 || v<(bare?.3:of("outerwear").length?.508:.465) || (u>-.085 && u<.02)) return false; const p = at(u,v); if (!p) return false; const f = far(p,skin); return f<95 && f<far(p,sleeve) && f<far(p,leg); };
+  const map = {mid:mid/w, wide:w/h, piece(u,v){
+    if (v<.13 || (v<.17 && u>-.035 && u<.018 && v<.15+.02*(1-Math.abs(u+.008)/.027))) return null;
+    if (v > (u<.022 ? cuffL : cuffR)) return of("shoes")[0];
+    if (short && v > (u<0 ? .668 : .69)) return null;
+    if (isSkin(u,v)) return null;
+    if (v > (u<-.12 || u>.095 ? .535 : hem(u))) return of("bottom")[0];
+    if (!over) return under;
+    if (zip){ const p = at(u,v), light = p && Math.min(...p)>165; return (light && (v>.47 || (v<.26 && u>-.05 && u<.02))) || (v<.2 && u>-.036 && u<.008) ? under : over; }
+    return u>left(v) && u<right(v) ? under : over;
+  }};
+  bodyMaps.set(l.cut,map); return map;
+}
+// Light up one piece on the figure and fade the rest
+function lightPiece(img, l, key){
+  const box = img.parentElement, old = box.querySelector("canvas");
+  if (old?.dataset.key === key) return; old?.remove(); img.classList.toggle("faded",!!key); if (!key) return;
+  const m = bodyMap(l,img), h = Math.min(img.naturalHeight, Math.round(img.clientHeight*Math.min(2,devicePixelRatio))), w = Math.round(h*img.naturalWidth/img.naturalHeight);
+  const c = el("canvas",{"data-key":key,"aria-hidden":"true"}); c.width = w; c.height = h;
+  const mh = 300, mw = Math.round(mh*m.wide), k = document.createElement("canvas"); k.width = mw; k.height = mh;
+  const kg = k.getContext("2d"), md = kg.createImageData(mw,mh);
+  for (let y=0; y<mh; y++) for (let x=0; x<mw; x++) if (m.piece((x-m.mid*mw)/mh,y/mh)===key) md.data[(y*mw+x)*4+3] = 255;
+  kg.putImageData(md,0,0);
+  const g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(k,0,0,w,h); g.globalCompositeOperation = "source-in"; g.drawImage(img,0,0,w,h);
+  box.append(c);
+}
+const peek = el("div",{class:"peek","aria-hidden":"true"}); document.body.append(peek);
+function pieceAt(e, img, l){
+  const r = img.getBoundingClientRect(), a = img.naturalWidth/img.naturalHeight, h = Math.min(r.height,r.width/a), w = h*a;
+  const x = (e.clientX-(r.left+(r.width-w)/2))/w, y = (e.clientY-(r.bottom-h))/h; if (x<0 || x>1 || y<0 || y>1) return null;
+  const m = bodyMap(l,img); return m.piece((x-m.mid)*m.wide,y) || null;
+}
+function showPeek(key, x, y){
+  const it = S.items.get(key), low = s => String(s||"").toLowerCase(), facts = it ? [it.colors?.length && it.colors.join(", "), it.pattern && !/solid/i.test(it.pattern) && it.pattern, it.fabric && it.fabric.replace(/\s*\(.*$/,""), it.fit && !/n\/a/i.test(it.fit) && it.fit+" fit"].filter(Boolean).map(low) : [];
+  const state = it ? (it.inLaundry ? "In the wash" : "Yours") : S.looks.some(l=>lookNeeds(l).includes(key)) ? "To buy" : S.looks.some(l=>(l.buy||[]).includes(key)) ? "Bought" : "Yours, no photo in the closet yet";
+  if (peek.dataset.key !== key){ peek.dataset.key = key;
+    peek.replaceChildren(pieceArt(key), el("div",{}, el("b",{text:pieceName(key)}), facts.length ? el("span",{text:facts.join(", ").replace(/^./,c=>c.toUpperCase())}) : null, el("span",{text:`${state}. In ${n_(looksWith(key).length,"outfit")}.`}))); }
+  peek.classList.add("on"); const w = peek.offsetWidth, h = peek.offsetHeight;
+  peek.style.left = Math.max(8, x+22+w > innerWidth-8 ? x-22-w : x+22)+"px"; peek.style.top = Math.max(8,Math.min(innerHeight-h-8,y-h/2))+"px";
+}
+const hidePeek = () => { peek.classList.remove("on"); peek.dataset.key = ""; };
+function peekable(img, l, touch){
+  if (!l.cut) return;
+  const move = e => { if (!img.complete || !img.naturalWidth) return; const key = pieceAt(e,img,l); lightPiece(img,l,key); key ? showPeek(key,e.clientX,e.clientY) : hidePeek(); };
+  const box = img.parentElement, off = () => { lightPiece(img,l,null); hidePeek(); };
+  box.addEventListener("pointermove", e=>{ if (e.pointerType==="mouse") move(e); });
+  box.addEventListener("pointerleave", e=>{ if (e.pointerType==="mouse") off(); });
+  if (touch) box.addEventListener("click", e=>{ if (e.pointerType!=="mouse") move(e); });
+}
+addEventListener("scroll", hidePeek, {capture:true, passive:true});
 
 /* ---------------- photo tools ---------------- */
 const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./,""); } catch(e){ return "the web"; } };
@@ -1302,9 +1403,16 @@ function renderBoard(container, c){
 function showPicks(picks){
   S.picks = picks; S.pickIdx = 0; renderPick();
 }
+// The rendered outfit with the same clothes; the same shoes too when there is one
+function lookFor(c){
+  const want = [c.top,c.bottom,c.outer].filter(Boolean).map(i=>i.id); if (!c.top || !c.bottom) return null;
+  const same = S.looks.filter(l=>l.cut && !(l.buy||[]).length && !(l.other||[]).length && (l.itemIds||[]).filter(i=>S.items.get(i)?.category!=="shoes").length===want.length && want.every(i=>l.itemIds.includes(i)));
+  return same.find(l=>l.itemIds.includes(c.shoes?.id)) || same[0] || null;
+}
 function renderPick(){
   const p = S.picks[S.pickIdx], main = $("#mainBoard");
   if (p){ if (main.classList.contains("you")) main.replaceChildren(); main.className = "board"; roomColor = paperPicker()(comboItems(p.combo).map(i=>i.colorHex).filter(Boolean)); paintRoom(); renderBoard(main, p.combo); }
+  const drawn = p && lookFor(p.combo); main.onclick = drawn ? () => openLook(drawn.id) : null; main.classList.toggle("open",!!drawn);
   const info = $("#pickInfo"); info.replaceChildren();
   if (!p) return;
   const key = comboKey(p.combo), fb = S.feedback.get(key);
@@ -1314,6 +1422,7 @@ function renderPick(){
     el("p",{class:"small",text: comboItems(p.combo).map(i=>i.name).join(", ")}),
     el("div",{class:"row"},
       el("button",{class:"btn primary",onclick:wearIt,text:"Wear this"}),
+      drawn ? el("button",{class:"btn ghost",onclick:()=>openLook(drawn.id),text:"See it on me"}) : null,
       el("button",{class:"btn ghost small","aria-pressed":String(fb===1),"aria-label":"Like this outfit",onclick:()=>vote(1),text:fb===1?"Liked":"Like"}),
       el("button",{class:"btn ghost small","aria-label":"Dislike this outfit",onclick:()=>vote(-1),text:fb===-1?"Noted":"Not for me"}),
       el("button",{class:"btn ghost small",onclick:saveFav,text:"Save to favorites"}),
@@ -1414,7 +1523,7 @@ const fitsLayers = (l,jacket,shirt) => (jacket===null || hasJacket(l)===jacket) 
 const shownLooks = () => groupLooks().filter(l=>fitsLayers(l,S.lookJacket,S.lookShirt));
 function showWear(wear, jacket=null, shirt=null){ S.wear = wear; S.lookFilter = "All"; S.lookJacket = jacket; S.lookShirt = shirt; closeSheet(); if (location.hash !== "#looks") location.hash = "#looks"; renderLooks(); scrollTo(0,0); if (innerWidth < 700) $("#lookPiece").scrollIntoView(); $("#lookPiece button")?.focus({preventScroll:true}); }
 const showLooksWith = k => showWear([k]);
-const pieceArt = k => S.items.get(k) ? el("img",{src:imgOf(S.items.get(k)),alt:""}) : el("i",{"aria-hidden":"true",style:`background:${nameHex(k)||"var(--wash)"}`});
+const pieceArt = k => { const src = S.items.get(k) ? imgOf(S.items.get(k)) : S.pieceImg.get(k) && blob(S.pieceImg.get(k)); return src ? el("img",{src,alt:""}) : el("i",{"aria-hidden":"true",style:`background:${nameHex(k)||"var(--wash)"}`}); };
 // Pick the clothes you want to wear, then see every rendered outfit with them
 function openWear(){
   const wear = new Set(S.wear), all = [...new Set(S.looks.flatMap(lookPieces))], body = el("div",{}), foot = el("div",{class:"sheetfoot"});
@@ -1490,7 +1599,7 @@ function openLook(id){
   const list = shownLooks().some(x=>x.id===id) ? shownLooks() : S.looks, at = list.findIndex(x=>x.id===id), go = d => openLook(list[(at+d+list.length)%list.length].id);
   const own = (l.itemIds||[]).map(i=>S.items.get(i)).filter(Boolean), needs = lookNeeds(l);
   const row = (key,img,name,note) => { const n = looksWith(key).length;
-    return el("li",{}, el("button",{onclick:()=>showLooksWith(key),"aria-label":`${name}. ${n===1?"Only in this outfit":`Show all ${n} outfits with this`}`}, img, el("span",{}, name, note ? el("small",{text:note}) : null), el("em",{text:n_(n,"outfit")}))); };
+    return el("li",{}, el("button",{"data-piece":key,onclick:()=>showLooksWith(key),"aria-label":`${name}. ${n===1?"Only in this outfit":`Show all ${n} outfits with this`}`}, img, el("span",{}, name, note ? el("small",{text:note}) : null), el("em",{text:n_(n,"outfit")}))); };
   $("#sheet").replaceChildren(el("div",{class:"lookview"},
     poster(l, true),
     el("div",{}, el("h2",{style:"margin:0",text:l.name}), el("p",{class:"muted",style:"margin:4px 0 0",text:`${l.group}. ${lookState(l)}.${l.check?.ok ? " Passed the Haiku check." : ""}`}),
@@ -1498,13 +1607,16 @@ function openLook(id){
       el("p",{class:"small muted",style:"margin:14px 0 0",text:"Tap a piece to see every outfit that uses it."}),
       el("ul",{class:"pieces"},
         own.map(i=>row(i.id, el("img",{src:imgOf(i),alt:""}), i.name, i.inLaundry ? "In the wash" : "")),
-        (l.other||[]).map(n=>row(n, el("i",{"aria-hidden":"true",style:`background:${nameHex(n)||"var(--board)"}`}), n, "Yours, no photo in the closet yet")),
-        (l.buy||[]).map(n=>row(n, el("i",{"aria-hidden":"true",style:`background:${nameHex(n)||"var(--board)"}`}), n, needs.includes(n) ? "To buy" : "Bought"))),
+        (l.other||[]).map(n=>row(n, pieceArt(n), n, "Yours, no photo in the closet yet")),
+        (l.buy||[]).map(n=>row(n, pieceArt(n), n, needs.includes(n) ? "To buy" : "Bought"))),
       el("div",{class:"row"},
         needs.length ? null : el("button",{class:"btn primary",onclick:()=>wearLook(l),text:"Wear this"}),
         el("button",{class:"btn ghost",onclick:()=>go(-1),text:"Previous"}), el("button",{class:"btn ghost",onclick:()=>go(1),text:"Next"}),
         el("button",{class:"btn ghost",onclick:closeSheet,text:"Close"})))));
-  $("#scrim").classList.add("on");
+  $("#scrim").classList.add("on"); hidePeek();
+  const fig = $("#sheet .poster img"); // pointing at a piece in the list lights it up too
+  if (l.cut) for (const b of document.querySelectorAll("#sheet [data-piece]")){ const on = () => fig.naturalWidth && lightPiece(fig,l,b.dataset.piece), off = () => lightPiece(fig,l,null);
+    b.addEventListener("pointerenter",on); b.addEventListener("focus",on); b.addEventListener("pointerleave",off); b.addEventListener("blur",off); }
 }
 async function wearLook(l){
   const d = todayStr(), its = (l.itemIds||[]).map(i=>S.items.get(i)).filter(Boolean);
@@ -1534,7 +1646,7 @@ function paperPicker(){
 }
 let lookPaper = new Map();
 function paintLooks(){ const pick = paperPicker(); lookPaper = new Map(S.looks.map(l=>[l.id, pick(lookHexes(l))])); }
-const poster = (l, big) => el("span",{class:"poster"+(l.cut?"":" flat"),style:`--c:${lookPaper.get(l.id)||PAPERS[0]}`}, el("img",{src:blob(l.cut||l.image),alt:`You wearing ${l.name}`,loading:big?null:"lazy"}));
+const poster = (l, big) => { const img = el("img",{src:blob(l.cut||l.image),alt:`You wearing ${l.name}`,loading:big?null:"lazy"}), box = el("span",{class:"poster"+(l.cut?"":" flat"),style:`--c:${lookPaper.get(l.id)||PAPERS[0]}`}, img); peekable(img,l,big); return box; };
 const soft = hex => `color-mix(in srgb,${hex} 62%,#fff)`;
 
 /* ---------------- Today's opening outfit ---------------- */
@@ -1550,6 +1662,7 @@ function heroList(){
 }
 function renderHero(step){
   if (S.picks.length) return;
+  $("#mainBoard").onclick = null; $("#mainBoard").classList.remove("open");
   const box = $("#mainBoard"), info = $("#pickInfo"), list = heroList();
   if (!list.length){
     box.className = "board"; box.replaceChildren();
@@ -1559,7 +1672,7 @@ function renderHero(step){
   if (at < 0) at = new Date().getDate() % list.length; else if (step) at = (at+step) % list.length; else if (box.classList.contains("you")) return;
   const l = list[at]; heroId = l.id; roomColor = lookPaper.get(l.id) || PAPERS[0]; paintRoom();
   const img = el("img",{src:blob(l.cut),alt:`You wearing ${l.name}`,class:step?"arrive":null});
-  box.className = "you"; box.replaceChildren(img); $("#alts").replaceChildren();
+  box.className = "you"; box.replaceChildren(el("button",{class:"figure","aria-label":`See ${l.name} in detail`,onclick:()=>openLook(l.id)}, img)); $("#alts").replaceChildren();
   info.replaceChildren(el("h2",{class:"pickname",text:l.name}),
     el("p",{class:"why",text:[...(l.other||[]),...(l.buy||[]),...(l.itemIds||[]).map(i=>S.items.get(i)?.name)].filter(Boolean).join(", ")+"."}),
     el("div",{class:"row"}, lookNeeds(l).length ? el("button",{class:"btn primary",onclick:()=>openLook(l.id),text:"See the pieces"}) : el("button",{class:"btn primary",onclick:()=>wearLook(l),text:"Wear this"}),

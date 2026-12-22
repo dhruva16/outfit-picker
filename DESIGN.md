@@ -24,4 +24,4 @@ Bright gig posters printed in one deep blue ink. The owner, cut out and wearing 
 
 ## Motion
 
-One moment: on Today, a new outfit steps in as the room changes color. Posters and clothes tilt slightly on hover. Nothing moves on first load, and reduced motion turns it all off.
+One moment: on Today, a new outfit steps in as the room changes color. Clothes tilt slightly on hover. On a poster, the piece under the pointer stays lit while the rest fades, and a small white card shows its details. Nothing moves on first load, and reduced motion turns it all off.
