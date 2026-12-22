@@ -45,6 +45,12 @@ Item state: `scanV === 3` read, `confirmed`, `rebuilt`, `draft`.
 - `weatherNeeds(occ)` uses the temperature for the hours the outfit is worn.
 - Shoes never count as patterned: the Sambas are tagged striped, which used to block every printed top.
 
+## Rendered outfits (tab `#looks`)
+
+Docs in `data/users/local/looks/<id>`: `name`, `group`, `order`, `image` (asset), `itemIds`, `buy` and `other` (pieces by name), `tip`. Bought pieces are ticked in the profile's `bought` list. The app only shows them: the pictures were made outside it with FLUX.2 klein through mflux.
+
+What worked: cut the owner out of a full-length photo onto plain grey at 768x1152, pass it as image 1 with each garment's clean photo after it, and ask to replace only the clothes and shoes. The model redraws and lightens the face, so paste the inner face from the real photo back, lined up and matched for exposure. These pictures are personal: never commit them.
+
 ### Next improvements, not started
 
 - If `db.json` can't be read, the server starts empty and the next save overwrites it. Keep a backup and refuse to overwrite.

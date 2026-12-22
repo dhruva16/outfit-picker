@@ -290,6 +290,25 @@ label.f input,label.f select,label.f textarea{background:var(--surface);border-r
 .shot{border-radius:12px}
 .shades{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 10px}
 .shades .small{min-width:92px}
+/* Looks: the pictures carry the page */
+.lookhead{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap}
+.lookgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:28px 18px}
+@media (max-width:560px){.lookgrid{grid-template-columns:1fr 1fr;gap:20px 12px}}
+.look{padding:0;border:0;background:none;color:inherit;text-align:left;cursor:pointer;display:block;align-self:start}
+.look img,.lookbig{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:12px;background:var(--board)}
+.look:focus-visible{outline:3px solid var(--sel);outline-offset:4px;border-radius:12px}
+.look b{display:block;margin-top:10px;font-size:15.5px;letter-spacing:-.01em}
+.look span{font-size:13px;color:var(--muted)}
+.lookview{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:24px;align-items:start}
+@media (max-width:620px){.lookview{grid-template-columns:1fr}}
+.pieces{list-style:none;margin:16px 0;padding:0;display:grid;gap:10px}
+.pieces li{display:flex;gap:12px;align-items:center;font-size:14.5px}
+.pieces img,.pieces i{flex:none;width:52px;height:52px;border-radius:8px;background:var(--board);object-fit:contain;padding:4px;box-sizing:border-box}
+.pieces small{display:block;color:var(--muted);font-size:13px}
+.buys{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 18px}
+.buys label{display:flex;gap:10px;align-items:center;min-height:44px;font-size:14.5px;cursor:pointer}
+.buys input{width:20px;height:20px;accent-color:var(--sel)}
+.buys input:checked+span{color:var(--muted);text-decoration:line-through}
 .shades .sw{width:26px;height:26px;margin:0;border-radius:6px}
 
 .sheet{border-radius:16px 16px 0 0}
@@ -334,6 +353,7 @@ label.f input,label.f select,label.f textarea{background:var(--surface);border-r
   <div class="brand"><h1>Outfit Picker</h1><span class="date" id="dateLbl"></span></div>
   <nav class="tabs" aria-label="Sections">
     <a href="#today" data-v="today">Today</a>
+    <a href="#looks" data-v="looks">Rendered outfits</a>
     <a href="#closet" data-v="closet">Closet</a>
     <a href="#overview" data-v="overview">Overview</a>
     <a href="#shop" data-v="shop">Shop</a>
@@ -408,6 +428,15 @@ label.f input,label.f select,label.f textarea{background:var(--surface);border-r
   </section>
 
   <!-- OVERVIEW -->
+  <section class="view" id="v-looks">
+    <div class="lookhead"><div><h2>Rendered outfits</h2>
+      <p class="lead">Whole outfits on you, shoes included. Colors and fit are close, not exact.</p></div>
+      <button class="btn primary" id="lookPick">Pick one for me</button></div>
+    <div class="chips" id="lookChips"></div>
+    <div class="lookgrid" id="lookGrid"></div>
+    <div id="lookBuy"></div>
+  </section>
+
   <section class="view" id="v-overview">
     <h2>Overview</h2>
     <p class="lead">What your closet covers, and where it runs thin.</p>
@@ -531,7 +560,7 @@ const LocalDownloads = {
   async save({filename, data}){ const a = document.createElement("a"); a.href = URL.createObjectURL(data); a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href), 5000); }
 };
 function groupDocs(docs){
-  const pre = "data/users/local/", out = {items:[], favorites:[], history:[], feedback:[], profile:null};
+  const pre = "data/users/local/", out = {items:[], favorites:[], history:[], feedback:[], looks:[], profile:null};
   for (const [k,v] of Object.entries(docs)){
     if (!k.startsWith(pre)) continue;
     const [col, id] = k.slice(pre.length).split("/");
@@ -551,6 +580,7 @@ async function refresh(){
     const cityBefore = S.profile.city;
     S.profile = g.profile || {}; S.profileLoaded = true;
     S.history = g.history.sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,60);
+    S.looks = g.looks.sort((a,b)=>(a.order||0)-(b.order||0));
     S.favs = g.favorites.sort((a,b)=>(b.at||0)-(a.at||0));
     S.feedback = new Map(g.feedback.map(f=>[f.id, f.vote]));
     $("#status").textContent = S.hasKey ? "" : "Claude Code wasn't found. Run `claude` once in a terminal to sign in, then restart the server.";
@@ -565,13 +595,13 @@ $("#dateLbl").textContent = new Date().toLocaleDateString(undefined,{weekday:"lo
 const S = {
   db:null, assets:null, sample:null, downloads:null, uid:null,
   items:new Map(), itemsLoaded:false, profile:{}, profileLoaded:false,
-  history:[], favs:[], feedback:new Map(),
+  history:[], favs:[], looks:[], lookFilter:"All", feedback:new Map(),
   weather:null, jacket:"auto", rain:"auto",
   picks:[], pickIdx:0, filter:"all", canImages:false, canWeb:false, cleanup:false, studio:false, job:null
 };
 
 /* ---------------- routing ---------------- */
-const VIEWS = ["today","closet","overview","shop","me"];
+const VIEWS = ["today","looks","closet","overview","shop","me"];
 function route(){
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "today";
   for (const x of VIEWS){ $("#v-"+x).classList.toggle("on", x===v); }
@@ -1385,6 +1415,65 @@ $("#allClean").addEventListener("click", async ()=>{
   toast("Everything's clean");
 });
 
+/* ---------------- looks: finished outfits pictured on the owner ---------------- */
+// Each look lists closet pieces by id, and pieces by name that are still to buy or have no photo yet.
+const bought = () => S.profile.bought || [];
+const lookNeeds = l => (l.buy||[]).filter(n=>!bought().includes(n));
+const lookState = l => { const n = lookNeeds(l).length; return n ? `${n} to buy` : "Ready to wear"; };
+const shownLooks = () => S.looks.filter(l => S.lookFilter==="All" || (S.lookFilter==="Ready to wear" ? !lookNeeds(l).length : l.group===S.lookFilter));
+function renderLooks(){
+  const chips = $("#lookChips"), grid = $("#lookGrid"), box = $("#lookBuy"); chips.replaceChildren(); grid.replaceChildren(); box.replaceChildren();
+  $("#lookPick").hidden = !S.looks.length;
+  if (!S.looks.length){ grid.append(el("p",{class:"muted",text:"No rendered outfits yet."})); return; }
+  for (const g of ["All","Ready to wear",...new Set(S.looks.map(l=>l.group))]){
+    const n = g==="All" ? S.looks.length : g==="Ready to wear" ? S.looks.filter(l=>!lookNeeds(l).length).length : S.looks.filter(l=>l.group===g).length;
+    chips.append(el("button",{class:"chip","aria-pressed":String(S.lookFilter===g),onclick:()=>{ S.lookFilter=g; renderLooks(); },text:`${g} ${n}`}));
+  }
+  const list = shownLooks();
+  if (!list.length) grid.append(el("p",{class:"muted",text:"Nothing here yet. Tick off what you've bought below."}));
+  for (const l of list) grid.append(el("button",{class:"look",onclick:()=>openLook(l.id)}, el("img",{src:blob(l.image),alt:`You wearing ${l.name}`,loading:"lazy"}), el("b",{text:l.name}), el("span",{text:`${l.group}, ${lookState(l).toLowerCase()}`})));
+  const all = [...new Set(S.looks.flatMap(l=>l.buy||[]))], uses = n => S.looks.filter(l=>(l.buy||[]).includes(n)).length;
+  if (all.length) box.append(el("h3",{text:"Still to buy"}), el("div",{class:"panel buys"}, all.sort((a,b)=>uses(b)-uses(a)).map(n=>{
+    const c = el("input",{type:"checkbox",onchange:async ()=>{ const next = c.checked ? [...bought(),n] : bought().filter(x=>x!==n);
+      try { await saveProfilePatch({bought:next}); S.profile.bought = next; renderLooks(); } catch(e){ c.checked = !c.checked; toast("Couldn't save. Try again."); } }});
+    c.checked = bought().includes(n);
+    return el("label",{}, c, el("span",{text:`${n}, in ${uses(n)} ${uses(n)===1?"outfit":"outfits"}`}));
+  })));
+}
+function openLook(id){
+  const l = S.looks.find(x=>x.id===id); if (!l) return;
+  const list = shownLooks().some(x=>x.id===id) ? shownLooks() : S.looks, at = list.findIndex(x=>x.id===id), go = d => openLook(list[(at+d+list.length)%list.length].id);
+  const own = (l.itemIds||[]).map(i=>S.items.get(i)).filter(Boolean), needs = lookNeeds(l);
+  const row = (img,name,note) => el("li",{}, img, el("div",{}, name, note ? el("small",{text:note}) : null));
+  $("#sheet").replaceChildren(el("div",{class:"lookview"},
+    el("img",{class:"lookbig",src:blob(l.image),alt:`You wearing ${l.name}`}),
+    el("div",{}, el("h2",{style:"margin:0",text:l.name}), el("p",{class:"muted",style:"margin:4px 0 0",text:`${l.group}. ${lookState(l)}.`}),
+      l.tip ? el("p",{text:l.tip}) : null,
+      el("ul",{class:"pieces"},
+        own.map(i=>row(el("img",{src:imgOf(i),alt:""}), i.name, i.inLaundry ? "In the wash" : "")),
+        (l.other||[]).map(n=>row(el("i",{"aria-hidden":"true",style:`background:${nameHex(n)||"var(--board)"}`}), n, "Yours, no photo in the closet yet")),
+        (l.buy||[]).map(n=>row(el("i",{"aria-hidden":"true",style:`background:${nameHex(n)||"var(--board)"}`}), n, needs.includes(n) ? "To buy" : "Bought"))),
+      el("div",{class:"row"},
+        needs.length ? null : el("button",{class:"btn primary",onclick:()=>wearLook(l),text:"Wear this"}),
+        el("button",{class:"btn ghost",onclick:()=>go(-1),text:"Previous"}), el("button",{class:"btn ghost",onclick:()=>go(1),text:"Next"}),
+        el("button",{class:"btn ghost",onclick:closeSheet,text:"Close"})))));
+  $("#scrim").classList.add("on");
+}
+async function wearLook(l){
+  const d = todayStr(), its = (l.itemIds||[]).map(i=>S.items.get(i)).filter(Boolean);
+  try {
+    await S.db.collection(`data/users/${S.uid}/history`).add({date:d, at:Date.now(), name:l.name, itemIds:its.map(i=>i.id), occasion:l.group});
+    for (const it of its) S.db.doc(`data/users/${S.uid}/items/${it.id}`).update({lastWorn:d, wearCount:(it.wearCount||0)+1}).catch(()=>{});
+    S.db.doc(`data/users/${S.uid}/looks/${l.id}`).update({lastWorn:d}).catch(()=>{});
+    closeSheet(); toast("Logged as today's outfit");
+  } catch(e){ toast("Couldn't log it. Try again."); }
+}
+// Ready looks first, then the ones not worn for longest, with a little luck
+$("#lookPick").addEventListener("click", ()=>{
+  const list = shownLooks(), ready = list.filter(l=>!lookNeeds(l).length), from = ready.length ? ready : list; if (!from.length) return;
+  const best = from.map(l=>[Math.min(30,daysAgo(l.lastWorn))+Math.random()*20,l]).sort((a,b)=>b[0]-a[0]); openLook(best[0][1].id);
+});
+
 /* ---------------- weather ---------------- */
 function renderWeather(state, msg){
   const box = $("#weather"); box.replaceChildren();
@@ -1626,7 +1715,7 @@ $("#saveProfile").addEventListener("click", async ()=>{
 });
 
 /* ---------------- boot ---------------- */
-function rerenderAll(){ renderCloset(); renderFavs(); renderHistory(); if ($("#v-overview").classList.contains("on")) renderOverview(); if (S.picks.length) renderPick(); }
+function rerenderAll(){ renderCloset(); renderLooks(); renderFavs(); renderHistory(); if ($("#v-overview").classList.contains("on")) renderOverview(); if (S.picks.length) renderPick(); }
 async function boot(){
   route(); renderCloset(); renderWeather(); renderFavs(); renderHistory(); renderProfile();
   S.db = LocalDB; S.assets = LocalAssets; S.sample = LocalSample; S.downloads = LocalDownloads;
