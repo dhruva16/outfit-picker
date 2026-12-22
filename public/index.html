@@ -139,6 +139,8 @@ details summary{cursor:pointer;font:800 21px/1.15 var(--display);font-stretch:10
 .chip{border:0;background:var(--wash);border-radius:99px;padding:8px 15px;font-size:14.5px;cursor:pointer;font-weight:700;transition:background-color .2s}
 .chip:hover{background:var(--line)}
 #lookJacket:empty{display:none}
+#lookJacket{column-gap:22px}
+#lookJacket>div{display:flex;gap:7px}
 #lookChips{margin-bottom:14px}
 #lookJacket .chip{background:none;box-shadow:inset 0 0 0 2px var(--ink)}
 #lookJacket .chip[aria-pressed="true"]{background:var(--ink)}
@@ -172,6 +174,7 @@ details summary{cursor:pointer;font:800 21px/1.15 var(--display);font-stretch:10
 .wearpick button[aria-pressed="true"]{border-color:var(--ink);background:#F6B21B}
 .wearpick button:disabled{opacity:.38;cursor:not-allowed}
 .wearpick :is(img,i){width:76px;height:76px;object-fit:contain;border-radius:14px}
+#sheet .ctrlrow+.ctrlrow{margin-top:10px}
 .wearpick small{color:inherit;font-weight:500}
 .pieces :is(img,i){flex:none;width:56px;height:56px;border-radius:14px;background:var(--wash);object-fit:contain;padding:5px}
 .pieces small{display:block;color:var(--muted);font-size:13.5px;font-weight:500}
@@ -398,7 +401,7 @@ body:not(.open) :is(header.top,.band,main,.poster),body:not(.open) main::before{
       <div class="row"><button class="btn ghost wearBtn">Choose clothes</button><button class="btn primary" id="lookPick">Pick one for me</button></div></div>
     <div class="withpiece" id="lookPiece"></div>
     <div class="chips" id="lookChips"></div>
-    <div class="chips" id="lookJacket" role="group" aria-label="Jacket"></div>
+    <div class="chips" id="lookJacket"></div>
     <div class="lookgrid" id="lookGrid"></div>
     <div id="lookBuy"></div>
   </section>
@@ -562,7 +565,7 @@ $("#dateLbl").textContent = new Date().toLocaleDateString(undefined,{weekday:"lo
 const S = {
   db:null, assets:null, sample:null, downloads:null, uid:null,
   items:new Map(), itemsLoaded:false, profile:{}, profileLoaded:false,
-  history:[], favs:[], looks:[], lookFilter:"All", wear:[], lookJacket:null, feedback:new Map(),
+  history:[], favs:[], looks:[], lookFilter:"All", wear:[], lookJacket:null, lookShirt:null, feedback:new Map(),
   weather:null, jacket:"auto", rain:"auto",
   picks:[], pickIdx:0, filter:"all", canImages:false, canWeb:false, cleanup:false, studio:false, job:null
 };
@@ -1396,6 +1399,9 @@ const lookPieces = l => [...(l.itemIds||[]), ...(l.other||[]), ...(l.buy||[])];
 const looksWith = k => S.looks.filter(l=>lookPieces(l).includes(k));
 const pieceName = k => S.items.get(k)?.name || k.replace(/ \(.*\)$/,"");
 const hasJacket = l => l.jacket ?? ((l.itemIds||[]).some(i=>S.items.get(i)?.category==="outerwear") || (l.other||[]).some(n=>/jacket/i.test(n)));
+// Button-up shirts, not tees, polos or jumpers
+const isShirt = k => pieceKind(k)==="top" && /\bshirt\b/i.test(pieceName(k).replace(/t-?shirt/ig,"")) && !/\b(tee|polo)\b|polo-style/i.test(pieceName(k));
+const hasShirt = l => lookPieces(l).some(isShirt);
 const isWarm = l => hasJacket(l) || [...(l.other||[]), ...(l.buy||[])].some(n=>/jumper|quarter zip/i.test(n));
 // Chosen pieces (S.wear): any of the same kind, together with every other kind
 const pieceKind = k => S.items.get(k)?.category || (/jacket/i.test(k) ? "outerwear" : /jeans/i.test(k) ? "bottom" : "top");
@@ -1403,28 +1409,30 @@ const fitsWear = (l,wear) => { const has = lookPieces(l), kinds = new Set(wear.m
 const wearLooks = () => S.looks.filter(l=>fitsWear(l,S.wear));
 const inGroup = (l,g) => g==="All" || (g==="Ready to wear" ? !lookNeeds(l).length : l.group===g);
 const groupLooks = () => wearLooks().filter(l=>inGroup(l,S.lookFilter));
-// S.lookJacket: true, false, or null for both
-const shownLooks = () => groupLooks().filter(l => S.lookJacket===null || hasJacket(l)===S.lookJacket);
-function showWear(wear, jacket=null){ S.wear = wear; S.lookFilter = "All"; S.lookJacket = jacket; closeSheet(); if (location.hash !== "#looks") location.hash = "#looks"; renderLooks(); scrollTo(0,0); if (innerWidth < 700) $("#lookPiece").scrollIntoView(); $("#lookPiece button")?.focus({preventScroll:true}); }
+// S.lookJacket and S.lookShirt: true, false, or null for both
+const fitsLayers = (l,jacket,shirt) => (jacket===null || hasJacket(l)===jacket) && (shirt===null || hasShirt(l)===shirt);
+const shownLooks = () => groupLooks().filter(l=>fitsLayers(l,S.lookJacket,S.lookShirt));
+function showWear(wear, jacket=null, shirt=null){ S.wear = wear; S.lookFilter = "All"; S.lookJacket = jacket; S.lookShirt = shirt; closeSheet(); if (location.hash !== "#looks") location.hash = "#looks"; renderLooks(); scrollTo(0,0); if (innerWidth < 700) $("#lookPiece").scrollIntoView(); $("#lookPiece button")?.focus({preventScroll:true}); }
 const showLooksWith = k => showWear([k]);
 const pieceArt = k => S.items.get(k) ? el("img",{src:imgOf(S.items.get(k)),alt:""}) : el("i",{"aria-hidden":"true",style:`background:${nameHex(k)||"var(--wash)"}`});
 // Pick the clothes you want to wear, then see every rendered outfit with them
 function openWear(){
   const wear = new Set(S.wear), all = [...new Set(S.looks.flatMap(lookPieces))], body = el("div",{}), foot = el("div",{class:"sheetfoot"});
-  let jacket = S.lookJacket;
-  const count = w => S.looks.filter(l=>fitsWear(l,w) && (jacket===null || hasJacket(l)===jacket)).length;
+  let jacket = S.lookJacket, shirt = S.lookShirt;
+  const count = w => S.looks.filter(l=>fitsWear(l,w) && fitsLayers(l,jacket,shirt)).length;
   const draw = focus => {
-    body.replaceChildren(el("div",{class:"ctrlrow"}, el("span",{text:"Jacket"}), el("div",{class:"seg",role:"group","aria-label":"Jacket"},
-      [[null,"Either"],[false,"Off"],[true,"On"]].map(([v,t])=>el("button",{"data-k":"j"+v,"aria-pressed":String(jacket===v),text:t,onclick:()=>{ jacket = v; if (v===false) for (const k of [...wear]) if (pieceKind(k)==="outerwear") wear.delete(k); draw("j"+v); }})))),
+    const choice = (name,key,now,set,drop) => el("div",{class:"ctrlrow"}, el("span",{text:name}), el("div",{class:"seg",role:"group","aria-label":name},
+      [[null,"Either"],[false,"Off"],[true,"On"]].map(([v,t])=>el("button",{"data-k":key+v,"aria-pressed":String(now===v),text:t,onclick:()=>{ set(v); if (v===false) for (const k of [...wear]) if (drop(k)) wear.delete(k); draw(key+v); }}))));
+    body.replaceChildren(choice("Jacket","j",jacket,v=>jacket=v,k=>pieceKind(k)==="outerwear"), choice("Shirt","s",shirt,v=>shirt=v,isShirt),
       ...[["top","Tops"],["bottom","Bottoms"],["outerwear","Jackets"],["shoes","Shoes"]].filter(([c])=>c!=="outerwear" || jacket!==false).map(([c,title])=>{
-        const list = all.filter(k=>pieceKind(k)===c); if (!list.length) return null;
+        const list = all.filter(k=>pieceKind(k)===c && !(shirt===false && isShirt(k))); if (!list.length) return null;
         return el("div",{}, el("h3",{text:title}), el("div",{class:"wearpick"}, list.map(k=>{
           const on = wear.has(k), others = [...wear].filter(x=>pieceKind(x)!==c), none = !on && !count([...others,k]), need = S.looks.some(l=>lookNeeds(l).includes(k));
           return el("button",{"data-k":k,"aria-pressed":String(on),disabled:none,onclick:()=>{ on ? wear.delete(k) : wear.add(k); draw(k); }}, pieceArt(k), el("span",{text:pieceName(k)}), need ? el("small",{text:"To buy"}) : null);
         })));
       }).filter(Boolean));
     const n = count([...wear]);
-    foot.replaceChildren(el("button",{class:"btn primary",disabled:!n,onclick:()=>showWear([...wear],jacket),text:n ? `Show ${n_(n,"outfit")}` : "No outfits with these"}),
+    foot.replaceChildren(el("button",{class:"btn primary",disabled:!n,onclick:()=>showWear([...wear],jacket,shirt),text:n ? `Show ${n_(n,"outfit")}` : "No outfits with these"}),
       el("div",{class:"row"}, wear.size ? el("button",{class:"btn ghost",onclick:()=>{ wear.clear(); draw(); },text:"Clear"}) : null, el("button",{class:"btn ghost",onclick:closeSheet,text:"Close"})));
     if (focus) [...body.querySelectorAll("[data-k]")].find(b=>b.dataset.k===focus)?.focus({preventScroll:true});
   };
@@ -1448,12 +1456,15 @@ function renderLooks(){
     const n = base.filter(l=>inGroup(l,g)).length; if (!n && g!=="Ready to wear") continue;
     chips.append(el("button",{class:"chip","aria-pressed":String(S.lookFilter===g),disabled:!n,onclick:()=>{ S.lookFilter=g; renderLooks(); },text:`${g} ${n}`}));
   }
-  const group = groupLooks(), on = group.filter(hasJacket).length, jk = $("#lookJacket"); jk.replaceChildren();
-  if (!on || on===group.length) S.lookJacket = null;
-  else for (const [v,t,n] of [[false,"Jacket off",group.length-on],[true,"Jacket on",on]])
-    jk.append(el("button",{class:"chip","aria-pressed":String(S.lookJacket===v),onclick:()=>{ S.lookJacket = S.lookJacket===v ? null : v; renderLooks(); },text:`${t} ${n}`}));
+  const group = groupLooks(), jk = $("#lookJacket"); jk.replaceChildren();
+  for (const [key,name,has,fits] of [["lookJacket","Jacket",hasJacket,(l,v)=>fitsLayers(l,v,S.lookShirt)],["lookShirt","Shirt",hasShirt,(l,v)=>fitsLayers(l,S.lookJacket,v)]]){
+    const on = group.filter(has).length;
+    if (S[key]===null && (!on || on===group.length)) continue;
+    jk.append(el("div",{role:"group","aria-label":name}, [[false,"off"],[true,"on"]].map(([v,t])=>
+      el("button",{class:"chip","aria-pressed":String(S[key]===v),onclick:()=>{ S[key] = S[key]===v ? null : v; renderLooks(); },text:`${name} ${t} ${group.filter(l=>fits(l,v)).length}`}))));
+  }
   const list = shownLooks();
-  if (!list.length) grid.append(el("p",{class:"muted",text:"Nothing here yet. Tick off what you've bought below."}));
+  if (!list.length) grid.append(el("p",{class:"muted",text:S.lookJacket!==null || S.lookShirt!==null ? "No outfits match. Turn off a jacket or shirt button above." : "Nothing here yet. Tick off what you've bought below."}));
   for (const l of list) grid.append(el("button",{class:"look",onclick:()=>openLook(l.id)}, poster(l), el("b",{text:l.name}), el("span",{text:`${l.group}, ${lookState(l).toLowerCase()}`})));
   const all = [...new Set(S.looks.flatMap(l=>l.buy||[]))], uses = n => S.looks.filter(l=>(l.buy||[]).includes(n)).length;
   if (all.length) box.append(el("h3",{text:"Still to buy"}), el("div",{class:"panel buys"}, all.sort((a,b)=>uses(b)-uses(a)).map(n=>{
