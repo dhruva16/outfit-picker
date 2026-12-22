@@ -20,7 +20,7 @@ A local wardrobe app: Node server with no framework, one HTML page, `claude -p` 
 2. **Check details** `openItem` in index.html: the owner confirms. `rebuildItem` refuses items that aren't `confirmed`, or tops without a sleeve length. Fields changed by hand are listed in `edited` and are never overwritten by a re-read.
 3. **Rebuild** `rebuildPhoto`: FLUX.2 klein through mflux (`studio.py`), then the backdrop is cut out, then the colour is corrected (`matchColour`).
 4. **Compare** `CHECK_PROMPT`: Haiku judges colour, type, sleeves, look and damage. Up to 3 tries. A failed check call is retried by itself and never triggers a rebuild.
-5. **Review**: results wait in `draft`. A pass replaces only a plain phone photo. A photo the owner already chose is replaced only on approval.
+5. **Review**: a pass is used straight away, even over a photo already in use (the owner asked for this). Only rejected photos wait in `draft`. **Rebuild photo** in an item redoes one by hand.
 
 Whole-closet jobs run on the server (`JOBS`, `/api/job`).
 

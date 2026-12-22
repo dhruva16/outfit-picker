@@ -311,6 +311,7 @@ label.f input,label.f select,label.f textarea{background:var(--surface);border-r
 .badge.quiet{background:transparent;color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}
 .field{display:grid;gap:4px;font-size:14px;color:var(--muted);font-weight:500;justify-items:start}
 .field .seg{color:var(--ink)}
+.field[hidden]{display:none}
 .field.need{color:var(--bad)}
 .field.need .seg{border-color:var(--bad)}
 .saw{font-size:14px;color:var(--muted);margin:14px 0 0;max-width:68ch}
@@ -748,7 +749,7 @@ function openItem(id, opts={}){
     it.studioId ? el("button",{"aria-pressed":String(it.photoSource==="studio"),onclick:show({photoSource:"studio"}),text:it.studioStyle==="real" ? "Cleaned" : "Rebuilt"}) : null,
     it.onlineOriginalId ? el("button",{"aria-pressed":String(it.photoSource==="online"),onclick:show({photoSource:"online"}),text:"Online"}) : null);
 
-  $("#sheet").replaceChildren(
+  $("#sheet").replaceChildren(...[
     checking ? el("h3",{class:"st",text: queue && queue.length > 1 ? `Is this right? ${queue.length} left to check` : "Is this right?"}) : null,
     el("div",{class:"sheetgrid"},
       el("div",{},
@@ -757,6 +758,7 @@ function openItem(id, opts={}){
         !checking && it.studioCheck && it.photoSource==="studio" ? el("p",{class:"small muted",style:"margin:6px 0 0",text: studioNote(it.studioCheck)}) : null,
         it.photoSource==="online" && it.onlineSource ? el("a",{class:"small muted",href:it.onlineSource,target:"_blank",rel:"noopener noreferrer",style:"display:block;margin-top:6px",text:"Photo from "+hostOf(it.onlineSource)}) : null,
         checking ? null : el("div",{class:"turnbtns"},
+          it.confirmed ? el("button",{class:"btn ghost small",onclick:rebuildHere,text:"Rebuild photo"}) : null,
           el("button",{class:"btn ghost small",onclick:readAgain,text:it.scanV===SCAN_V ? "Read photo again" : "Read photo"}),
           el("button",{class:"btn ghost small",onclick:findHere,text:"Find photo online"}))),
       el("div",{class:"formgrid"},
@@ -785,12 +787,21 @@ function openItem(id, opts={}){
     checking ? null : el("p",{class:"small muted",text:`Worn ${it.wearCount||0} times${it.lastWorn?", last on "+it.lastWorn:""}.`}),
     el("button",{class:"btn danger small",style:"margin-top:12px",onclick:confirmDelete,text:"Delete item"}),
     el("div",{id:"delZone"})
-  );
+  ].filter(Boolean));
   const syncSleeves = () => { sleeveBox.hidden = !hasSleeves({category:f.category.value}); };
   f.category.addEventListener("change", syncSleeves); syncSleeves();
   if (!checking && verifiedCands(it).length) $("#onlineZone").replaceChildren(candidateList(it));
 
   function next(){ const rest = (queue||[]).filter(x => x !== id && S.items.has(x) && toCheck(S.items.get(x))); if (rest.length) openItem(rest[0], {queue:rest}); else closeSheet(); }
+  async function rebuildHere(e){
+    const b = e.currentTarget, open = () => $("#scrim").classList.contains("on") && b.isConnected; busy(b,true,"Rebuilding…");
+    $("#itemErr").textContent = "";
+    try {
+      const r = await api("POST","/api/photo/rebuild",{itemId:id}); await refresh();
+      if (r.applied){ if (open()) openItem(id); toast("New photo is in your closet"); }
+      else { if (open()) busy(b,false); toast("The new photo didn't match, so yours wasn't changed. See it under Review."); }
+    } catch(err){ if (open()){ busy(b,false); $("#itemErr").textContent = err.code === "rate_limited" ? "Claude's usage limit was reached. Try again later." : err.message || "Couldn't rebuild this photo. Try again."; } }
+  }
   async function readAgain(e){
     const b = e.currentTarget; busy(b,true,"Reading…");
     try { await api("POST","/api/photo/scan",{itemId:id}); await refresh(); if ($("#scrim").classList.contains("on") && b.isConnected) openItem(id); }

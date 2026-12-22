@@ -36,8 +36,8 @@ Every photo goes through four steps, shown at the top of **Closet**:
 
 1. **Read**: Claude Haiku works out what the item is, its true colour, pattern and prints, and turns sideways or upside-down photos the right way up. Your original file is never changed.
 2. **Check details**: go through each item and fix anything wrong. Folded shirts ask you for full or half sleeve. Nothing is rebuilt until you press **Looks right**.
-3. **Rebuild**: an image model on your Mac redraws the item as a clean photo, and its colour is corrected to the one you confirmed. **Use my real photo** keeps your own photo with the background removed instead. If that can't be cut out cleanly, it's rebuilt and waits for your review.
-4. **Review**: Haiku compares each new photo with yours, and tries again up to 3 times if the colour, type, sleeves or print is wrong. Photos that pass replace your plain phone photo. Ones that don't, or that would replace a photo you already chose, wait here for you.
+3. **Rebuild**: an image model on your Mac redraws the item as a clean photo, and its colour is corrected to the one you confirmed. **Use my real photo** keeps your own photo with the background removed instead. If that can't be cut out cleanly, it's rebuilt.
+4. **Review**: Haiku compares each new photo with yours, and tries again up to 3 times if the colour, type, sleeves or print is wrong. Photos that pass go straight into your closet. Only ones Haiku rejects wait here for you. To redo any photo, open the item and press **Rebuild photo**.
 
 Reading and rebuilding run in the app's background service, so you can close the page.
 

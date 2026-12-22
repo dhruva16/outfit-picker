@@ -353,9 +353,8 @@ function rebuildItem(key) {
       // If the details were changed while this ran, leave it marked as needing another go.
       const same = ["category", "subtype", "sleeves", "colorHex", "pattern", "photoStyle", "turn", "mirror", "rebuildNote", "confirmed"].every(k => cur[k] === item[k]);
       db[key] = { ...cur, draft, rebuilt: same }; persist();
-      // Photos that pass replace a plain phone photo straight away. One you already chose is only replaced when you say so.
-      const inUse = cur.photoSource === "studio" || cur.photoSource === "online";
-      if (b.pass && same && !inUse && !swapped) useDraft(key);
+      // Haiku's approval is final: a photo that passes goes straight into the closet. Only rejected ones wait for the owner.
+      if (b.pass && same) useDraft(key);
       return { ok: true, passed: b.pass, applied: !db[key].draft, problems: draft.problems };
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   })();
@@ -371,6 +370,9 @@ function dropDraft(key) {
   const d = db[key].draft; if (!d) return;
   db[key] = { ...db[key], draft: null }; persist(); dropAsset(d.id); dropAsset(d.rawId);
 }
+
+// Approved photos still waiting from before approval was final.
+for (const k of Object.keys(db)) if (k.startsWith(ITEM_PREFIX) && db[k].draft && db[k].draft.ok && db[k].rebuilt) useDraft(k);
 
 /* ---------- jobs over the whole closet: they run here, so closing the page doesn't stop them ---------- */
 const shownOwn = i => i.photoSource !== "studio" && i.photoSource !== "online";
