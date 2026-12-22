@@ -47,7 +47,7 @@ Item state: `scanV === 3` read, `confirmed`, `rebuilt`, `draft`.
 
 ## Rendered outfits (tab `#looks`)
 
-Docs in `data/users/local/looks/<id>`: `name`, `group`, `order`, `image` (asset), `cut` (the owner cut out, transparent webp), `itemIds`, `buy` and `other` (pieces by name), `tip`. Bought pieces are ticked in the profile's `bought` list. The app only shows them: the pictures were made outside it with FLUX.2 klein through mflux.
+Docs in `data/users/local/looks/<id>`: `name`, `group`, `order`, `image` (asset), `cut` (the owner cut out, transparent webp), `itemIds`, `buy` and `other` (pieces by name), `tip`. Bought pieces are ticked in the profile's `bought` list. Tapping a piece in an outfit shows every outfit that uses it (`showLooksWith`); pieces without a closet id are matched by exact name, so spell them the same in every look. The app only shows them: the pictures were made outside it with FLUX.2 klein through mflux.
 
 What worked: cut the owner out of a full-length photo onto plain grey at 768x1152, pass it as image 1 with each garment's clean photo after it, and ask to replace only the clothes and shoes. The model redraws and lightens the face, so paste the inner face from the real photo back, lined up and matched for exposure. These pictures are personal: never commit them.
 

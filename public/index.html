@@ -151,8 +151,16 @@ details summary{cursor:pointer;font:800 21px/1.15 var(--display);font-stretch:10
 .lookview .poster{aspect-ratio:3/4.6;margin-top:22px}
 .lookview h2{font-size:clamp(28px,4vw,40px)}
 @media (max-width:620px){.lookview{grid-template-columns:1fr}.lookview .poster{width:min(270px,100%);margin-inline:auto}}
-.pieces{list-style:none;margin:20px 0;padding:0;display:grid;gap:10px}
-.pieces li{display:flex;gap:14px;align-items:center;font-weight:600;line-height:1.3}
+.pieces{list-style:none;margin:8px -8px 18px;padding:0;display:grid;gap:2px}
+.pieces button{display:flex;gap:14px;align-items:center;width:100%;padding:6px 8px;border:0;border-radius:18px;background:none;text-align:left;font-weight:600;line-height:1.3;cursor:pointer;transition:background-color .2s}
+.pieces button:hover{background:var(--wash)}
+.pieces button:hover em{background:var(--ink);color:#fff}
+.pieces em{margin-left:auto;flex:none;font-style:normal;font-size:13px;font-weight:700;padding:4px 11px;border-radius:99px;background:var(--wash);transition:background-color .2s,color .2s}
+.withpiece:empty{display:none}
+.withpiece{scroll-margin-top:16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:0 0 24px;padding:14px 18px;border-radius:22px;background:var(--wash)}
+.withpiece :is(img,i){flex:none;width:72px;height:72px;object-fit:contain;border-radius:14px}
+.withpiece div{flex:1 1 170px;line-height:1.3}
+.withpiece b{display:block;font-size:19px}
 .pieces :is(img,i){flex:none;width:56px;height:56px;border-radius:14px;background:var(--wash);object-fit:contain;padding:5px}
 .pieces small{display:block;color:var(--muted);font-size:13.5px;font-weight:500}
 .buys{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:2px 18px}
@@ -376,6 +384,7 @@ body:not(.open) :is(header.top,.band,main,.poster),body:not(.open) main::before{
       <p class="lead">Whole outfits on you, shoes included. Colors and fit are close, not exact.</p></div>
       <button class="btn primary" id="lookPick">Pick one for me</button></div>
     <div class="chips" id="lookChips"></div>
+    <div class="withpiece" id="lookPiece"></div>
     <div class="lookgrid" id="lookGrid"></div>
     <div id="lookBuy"></div>
   </section>
@@ -539,7 +548,7 @@ $("#dateLbl").textContent = new Date().toLocaleDateString(undefined,{weekday:"lo
 const S = {
   db:null, assets:null, sample:null, downloads:null, uid:null,
   items:new Map(), itemsLoaded:false, profile:{}, profileLoaded:false,
-  history:[], favs:[], looks:[], lookFilter:"All", feedback:new Map(),
+  history:[], favs:[], looks:[], lookFilter:"All", lookPiece:null, feedback:new Map(),
   weather:null, jacket:"auto", rain:"auto",
   picks:[], pickIdx:0, filter:"all", canImages:false, canWeb:false, cleanup:false, studio:false, job:null
 };
@@ -1368,14 +1377,27 @@ $("#allClean").addEventListener("click", async ()=>{
 const bought = () => S.profile.bought || [];
 const lookNeeds = l => (l.buy||[]).filter(n=>!bought().includes(n));
 const lookState = l => { const n = lookNeeds(l).length; return n ? `${n} to buy` : "Ready to wear"; };
-const shownLooks = () => S.looks.filter(l => S.lookFilter==="All" || (S.lookFilter==="Ready to wear" ? !lookNeeds(l).length : l.group===S.lookFilter));
+// A piece is a closet id, or a name when it has no photo or isn't bought yet
+const lookPieces = l => [...(l.itemIds||[]), ...(l.other||[]), ...(l.buy||[])];
+const looksWith = k => S.looks.filter(l=>lookPieces(l).includes(k));
+const pieceName = k => S.items.get(k)?.name || k.replace(/ \(.*\)$/,"");
+const shownLooks = () => S.lookPiece ? looksWith(S.lookPiece) : S.looks.filter(l => S.lookFilter==="All" || (S.lookFilter==="Ready to wear" ? !lookNeeds(l).length : l.group===S.lookFilter));
+function showLooksWith(k){ S.lookPiece = k; closeSheet(); if (location.hash !== "#looks") location.hash = "#looks"; renderLooks(); scrollTo(0,0); if (innerWidth < 700) $("#lookPiece").scrollIntoView(); $("#lookPiece button").focus({preventScroll:true}); }
 function renderLooks(){
   const chips = $("#lookChips"), grid = $("#lookGrid"), box = $("#lookBuy"); chips.replaceChildren(); grid.replaceChildren(); box.replaceChildren();
   $("#lookPick").hidden = !S.looks.length; renderWants();
+  const with_ = $("#lookPiece"); with_.replaceChildren();
+  if (S.lookPiece && !looksWith(S.lookPiece).length) S.lookPiece = null;
   if (!S.looks.length){ grid.append(el("p",{class:"muted",text:"No rendered outfits yet."})); return; }
+  if (S.lookPiece){
+    const it = S.items.get(S.lookPiece), n = shownLooks().length;
+    with_.append(it ? el("img",{src:imgOf(it),alt:""}) : el("i",{"aria-hidden":"true",style:`background:${nameHex(S.lookPiece)||"var(--wash)"}`}),
+      el("div",{role:"status"}, el("b",{text:pieceName(S.lookPiece)}), el("span",{text:n===1 ? "Only in this outfit" : `In these ${n} outfits`})),
+      el("button",{class:"btn small",onclick:()=>{ S.lookPiece = null; renderLooks(); },text:"Show all outfits"}));
+  }
   for (const g of ["All","Ready to wear",...new Set(S.looks.map(l=>l.group))]){
     const n = g==="All" ? S.looks.length : g==="Ready to wear" ? S.looks.filter(l=>!lookNeeds(l).length).length : S.looks.filter(l=>l.group===g).length;
-    chips.append(el("button",{class:"chip","aria-pressed":String(S.lookFilter===g),onclick:()=>{ S.lookFilter=g; renderLooks(); },text:`${g} ${n}`}));
+    chips.append(el("button",{class:"chip","aria-pressed":String(!S.lookPiece && S.lookFilter===g),onclick:()=>{ S.lookPiece=null; S.lookFilter=g; renderLooks(); },text:`${g} ${n}`}));
   }
   const list = shownLooks();
   if (!list.length) grid.append(el("p",{class:"muted",text:"Nothing here yet. Tick off what you've bought below."}));
@@ -1403,15 +1425,17 @@ function openLook(id){
   const l = S.looks.find(x=>x.id===id); if (!l) return;
   const list = shownLooks().some(x=>x.id===id) ? shownLooks() : S.looks, at = list.findIndex(x=>x.id===id), go = d => openLook(list[(at+d+list.length)%list.length].id);
   const own = (l.itemIds||[]).map(i=>S.items.get(i)).filter(Boolean), needs = lookNeeds(l);
-  const row = (img,name,note) => el("li",{}, img, el("div",{}, name, note ? el("small",{text:note}) : null));
+  const row = (key,img,name,note) => { const n = looksWith(key).length;
+    return el("li",{}, el("button",{onclick:()=>showLooksWith(key),"aria-label":`${name}. ${n===1?"Only in this outfit":`Show all ${n} outfits with this`}`}, img, el("span",{}, name, note ? el("small",{text:note}) : null), el("em",{text:n_(n,"outfit")}))); };
   $("#sheet").replaceChildren(el("div",{class:"lookview"},
     poster(l, true),
     el("div",{}, el("h2",{style:"margin:0",text:l.name}), el("p",{class:"muted",style:"margin:4px 0 0",text:`${l.group}. ${lookState(l)}.`}),
       l.tip ? el("p",{text:l.tip}) : null,
+      el("p",{class:"small muted",style:"margin:14px 0 0",text:"Tap a piece to see every outfit that uses it."}),
       el("ul",{class:"pieces"},
-        own.map(i=>row(el("img",{src:imgOf(i),alt:""}), i.name, i.inLaundry ? "In the wash" : "")),
-        (l.other||[]).map(n=>row(el("i",{"aria-hidden":"true",style:`background:${nameHex(n)||"var(--board)"}`}), n, "Yours, no photo in the closet yet")),
-        (l.buy||[]).map(n=>row(el("i",{"aria-hidden":"true",style:`background:${nameHex(n)||"var(--board)"}`}), n, needs.includes(n) ? "To buy" : "Bought"))),
+        own.map(i=>row(i.id, el("img",{src:imgOf(i),alt:""}), i.name, i.inLaundry ? "In the wash" : "")),
+        (l.other||[]).map(n=>row(n, el("i",{"aria-hidden":"true",style:`background:${nameHex(n)||"var(--board)"}`}), n, "Yours, no photo in the closet yet")),
+        (l.buy||[]).map(n=>row(n, el("i",{"aria-hidden":"true",style:`background:${nameHex(n)||"var(--board)"}`}), n, needs.includes(n) ? "To buy" : "Bought"))),
       el("div",{class:"row"},
         needs.length ? null : el("button",{class:"btn primary",onclick:()=>wearLook(l),text:"Wear this"}),
         el("button",{class:"btn ghost",onclick:()=>go(-1),text:"Previous"}), el("button",{class:"btn ghost",onclick:()=>go(1),text:"Next"}),
