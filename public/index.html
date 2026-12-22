@@ -546,7 +546,7 @@ async function refresh(){
     const cityBefore = S.profile.city;
     S.profile = g.profile || {}; S.profileLoaded = true;
     S.history = g.history.sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,60);
-    S.looks = g.looks.sort((a,b)=>(a.order||0)-(b.order||0));
+    S.looks = g.looks.filter(l=>!l.hidden).sort((a,b)=>(a.order||0)-(b.order||0));
     paintLooks();
     S.favs = g.favorites.sort((a,b)=>(b.at||0)-(a.at||0));
     S.feedback = new Map(g.feedback.map(f=>[f.id, f.vote]));
