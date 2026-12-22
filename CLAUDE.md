@@ -36,7 +36,7 @@ Item state: `scanV === 3` read, `confirmed`, `rebuilt`, `draft`.
 
 ## Outfit picker (public/index.html, "outfit logic")
 
-`rankOutfits`: `baseCombos` > `compatible` > `scoreCombo` > `varied` (24, at most 3 per top) > `withLayers` > Sonnet picks 3. If Claude fails, `topThree` is shown.
+`rankOutfits`: `baseCombos` > `compatible` > `withLayers` (tries every jacket when it's cold) > `scoreCombo` > `varied` (24, at most 3 per top) > Sonnet picks 3, told to stay near the top. `scoreCombo` starts from `styleScore`, the same looks score as the rendered outfits, then adds occasion, wishes, weather and recent wear. Change looks weights only in `styleScore`. Jackets over shirts lose points outside office, dinner and formal: the owner wears jackets over tees. If Claude fails, `topThree` is shown.
 
 - Colour is measured in lightness, strength and hue (`lch`), not guessed from names. `pairColor` rewards contrast, blue with warm neutrals and related hues, and punishes near-misses such as navy with black. `echo` finds a print colour repeated elsewhere.
 - `wishes` reads the "Anything else?" box, loves and avoids before the cut to 24. `taste` learns from votes, favourites and worn outfits per piece and pair.
@@ -57,7 +57,7 @@ Batch drawing lives in `~/.outfit-picker/render-queue/`: `plan.py` writes `jobs.
 
 `cut` comes from running the finished picture through `@imgly/background-removal-node` (run it from `~/.outfit-picker`), tightening the alpha and trimming to the figure. A look without `cut` still shows, as a plain rectangle, but never opens Today.
 
-`rankLooks` sorts `S.looks` best looking first, so every list, filter and Previous/Next shares one order (`rank`, `score`, `why`). `lookScore` counts colour between all layers (`pairColor`), light and dark contrast, one statement piece, shoes, whether the pieces belong together, fit, skin tone and `taste`; weather and laundry are left out on purpose. Near ties are mixed so one jacket doesn't fill the top. Pieces without a closet photo need their colour and type in `data/users/local/pieces/<id>` (from `render-queue/piece-info.json`), or the score guesses from the name. After changing weights, look at the pictures in order before deploying.
+`rankLooks` sorts `S.looks` best looking first, so every list, filter and Previous/Next shares one order (`rank`, `score`, `why`). `lookScore` (through `styleScore`, shared with Pick my outfit) counts colour between all layers (`pairColor`), light and dark contrast, one statement piece, shoes, whether the pieces belong together, fit, skin tone and `taste`; weather and laundry are left out on purpose. Near ties are mixed so one jacket doesn't fill the top. Pieces without a closet photo need their colour and type in `data/users/local/pieces/<id>` (from `render-queue/piece-info.json`), or the score guesses from the name. After changing weights, look at the pictures in order before deploying.
 
 Pointing at a piece on a figure lights it up and shows its details (`bodyMap`, `lightPiece`, `showPeek`). It relies on every figure having the same pose: places are given in body heights from the middle of the head, and the hem, jacket opening and cuffs are found by colour. A new base photo means measuring those numbers again. Pieces without a closet photo get a picture from `data/users/local/pieces/<id>` (`name`, `image`), made by `render-queue/pieces.js`. On Today, clicking the outfit opens it; picks use the matching look (`lookFor`).
 

@@ -1203,69 +1203,46 @@ function judge(occ, need, extra, items){
   return {occ, need, held, me:personal(), liked:taste(), pref:String(p.fit||"").toLowerCase(),
     wish:[...wishes(extra,3), ...wishes(p.love,.8), ...wishes(p.avoid,-4).map(w=>({...w,sign:-4}))]};
 }
+// How it looks (the same score as the rendered outfits), then the plan, the person's wishes and the weather
 function scoreCombo(c, j){
-  const {occ, need, me} = j, items = comboItems(c), id = occ.id; let s = 0; const why = [];
-  const say = (v, text) => { s += v; if (text && v > .3) why.push([v, text]); };
-  const avgF = items.reduce((a,i)=>a+(i.formality||2),0)/items.length;
+  const {occ, need} = j, items = comboItems(c), id = occ.id, base = items.filter(i=>i.category!=="outerwear"); let [s, why] = styleScore(items, j.me);
+  const avgF = base.reduce((a,i)=>a+(i.formality||2),0)/base.length;
   if (avgF < occ.min) s -= (occ.min-avgF)*3; if (avgF > occ.max) s -= (avgF-occ.max)*3;
-  const body = c.top || c.dress, legs = c.bottom || c.dress;
-
-  // color between the pieces
-  if (c.top && c.bottom){
-    say(...pairColor(c.top, c.bottom));
-    const dL = Math.abs(mainLch(c.top).L - mainLch(c.bottom).L);
-    if (me.contrast === "high") s += Math.min(dL,60)/60*.4;
-    if (me.contrast === "low" && dL > 40) s -= (dL-40)/60*.5;
-    const from = echo(c.top,c.bottom) ? c.top : echo(c.bottom,c.top) ? c.bottom : null;
-    if (from) say(patterned(from) ? .35 : .15, patterned(from) ? "a color in the print is picked up again" : "");
-  }
-  const shoe = mainLch(c.shoes), leg = mainLch(legs);
-  const tied = gapE(shoe,mainLch(body)) < 16 || gapE(shoe,leg) < 16 || echo(body,c.shoes) || echo(legs,c.shoes);
-  if (tied) say(.4, shoe.L < 35 ? `the ${(c.shoes.colors||[])[0]||"dark"} shoes tie in with the rest` : "");
-  else if (shoe.L < 35 && leg.L > 75) s -= .5; // dark shoes under pale legs with nothing dark above
-  const loud = items.filter(i=>!isNeutral(i)).length; if (loud > 2) s -= (loud-2)*1.2;
-
-  // the pieces belong to the same kind of outfit
   if (c.top && c.bottom){
     const t = c.top, b = c.bottom, shorts = isShorts(b);
     if (shorts) s += {office:-3,formal:-5,evening:-1.6,smart:-.8,party:-.5}[id] || 0;
     if (isGraphic(t)) s += {office:-2.5,formal:-4,evening:-1.2,smart:-.7,casual:.3}[id] || 0;
     else if (isTee(t)) s += {office:-1.2,formal:-3,evening:-.5}[id] || 0;
     if (isCargo(b)) s += {office:-1.5,formal:-3,evening:-.7,smart:-.4,casual:.2}[id] || 0;
-    if (isDressShirt(t) && (shorts || isCargo(b))) s -= 1.6;
-    if (shorts && t.sleeves === "long") s -= .7;
+    if (!isTee(t) && /chino|trouser|slack/.test(b.subtype||"") && !shorts && ["smart","office","evening","party"].includes(id)) s += .3;
     if (shorts && (t.warmth||2) > 2) s -= .8;
-    if (!isTee(t) && /chino|trouser|slack/.test(b.subtype||"") && !shorts && ["smart","office","evening","party"].includes(id)) say(.6, "a shirt with chinos suits the plan");
-    if (["relaxed","oversized"].includes(t.fit) && ["relaxed","oversized"].includes(b.fit)) s -= .4;
   }
-
-  // the person
-  say(...me.face(body));
-  for (const i of [c.top,c.bottom,c.dress].filter(Boolean)) { s += me.cut(i); if (j.pref && i.fit === j.pref) s += .15; }
+  if (c.outer) s += (need.t < 15 ? (c.outer.warmth||2)*.3 : 0) - Math.abs((c.outer.formality||2)-avgF)*.5;
+  if (c.outer && c.top && isShirt(c.top.id) && ["casual","smart","party"].includes(id)) s -= 1.2; // the owner wears jackets over tees, and shirts on their own
+  for (const i of [c.top,c.bottom,c.dress].filter(Boolean)) if (j.pref && i.fit === j.pref) s += .15;
   s -= items.filter(i=>j.held.has(i.id)).length*2;
-  s += wishScore(items, j.wish) + j.liked(items.map(i=>i.id));
+  s += wishScore(items, j.wish) + j.liked(items.map(i=>i.id))*.8;
 
   // the weather
   for (const i of items){
     if (need.hot && i.category!=="shoes" && i.warmth > 2) s -= (i.warmth-2)*2;
     if (need.t < 20 && i.category!=="shoes" && i.warmth < 2) s -= 1;
+    if (need.rain && i.category==="outerwear" && /suede/i.test(i.name+" "+i.fabric)) s -= 1.5;
     if (need.rain && i.category==="shoes" && ["suede","canvas"].some(x=>(i.fabric||"").includes(x))) s -= 1.5;
     if (need.rain && i.category==="shoes" && mainLch(i).L > 80) s -= 1;
-    const ago = daysAgo(i.lastWorn); if (ago < 3) s -= (3-ago)*(i.category==="shoes" ? .3 : i.category==="bottom" ? .8 : 1.5);
+    const ago = daysAgo(i.lastWorn); if (ago < 3) s -= (3-ago)*(["shoes","outerwear"].includes(i.category) ? .3 : i.category==="bottom" ? .8 : 1.5);
   }
   if (c.bottom && isShorts(c.bottom)) s += need.hot ? .5 : need.t < 18 ? -3 : need.t < 23 ? -1 : 0;
   if (c.top && need.hot) s += c.top.sleeves === "short" ? .4 : c.top.sleeves === "long" ? -.4 : 0;
 
   const fb = S.feedback.get(comboKey(c)); if (fb === 1) s += 1.5; if (fb === -1) s -= 6;
-  return {s: s + Math.random()*.25, why: why.sort((a,b)=>b[0]-a[0]).slice(0,2).map(x=>x[1])};
+  return {s: s + Math.random()*.25, why};
 }
 const comboKey = c => [c.top,c.bottom,c.dress,c.shoes].filter(Boolean).map(i=>i.id).sort().join("_");
-function withLayers(c, items, need, held){
-  const outs = items.filter(i=>i.category==="outerwear");
-  if (!need.outer || !outs.length) return c;
-  const f = comboItems(c).reduce((a,i)=>a+(i.formality||2),0)/comboItems(c).length, body = c.top||c.dress;
-  const rate = o => pairColor(o,body)[0] + (c.bottom ? pairColor(o,c.bottom)[0]*.6 : 0) - Math.abs((o.formality||2)-f) - (daysAgo(o.lastWorn)<2 ? .6 : 0) - (held.has(o.id) ? 1.5 : 0) + (need.t<15 ? (o.warmth||2)*.3 : 0);
-  return {...c, outer:outs.map(o=>[rate(o),o]).sort((a,b)=>b[0]-a[0])[0][1]};
+// When it's cold, every outfit is tried with each jacket, so the jacket counts in how it looks
+function withLayers(c, items, need){
+  const outs = need.outer ? items.filter(i=>i.category==="outerwear") : [];
+  return outs.length ? outs.map(outer=>({...c, outer})) : [c];
 }
 /* Best first, but no single piece takes over the list, and a top and bottom appear once with their best shoes. */
 function varied(list, n, topMax, bottomMax){
@@ -1280,17 +1257,16 @@ function varied(list, n, topMax, bottomMax){
 }
 function rankOutfits(items, occ, need, extra){
   const j = judge(occ, need, extra, items);
-  const all = baseCombos(items).filter(compatible).map(c=>({c, ...scoreCombo(c,j)})).sort((a,b)=>b.s-a.s);
-  return varied(all, 24, 3, 7).map(x=>({...x, held:j.held, c:withLayers(x.c, items, need, j.held)}));
+  const all = baseCombos(items).filter(compatible).flatMap(c=>withLayers(c,items,need)).map(c=>({c, ...scoreCombo(c,j)})).sort((a,b)=>b.s-a.s);
+  return varied(all, 24, 3, 7).map(x=>({...x, held:j.held}));
 }
 /* How good a whole outfit looks, with every layer and the shoes: [score, reasons]. Weather, season and what's in the wash don't count here. */
-const styleOf = k => {
-  const it = S.items.get(k) || {name:k, category:pieceKind(k), colors:[Object.keys(COLOR_HEX).find(c=>k.toLowerCase().startsWith(c)) || k.toLowerCase()], ...(S.pieceInfo.get(k)||{})};
-  // A jacket the owner calls black is drawn black, whatever the photo measured
-  return /^black\b/i.test(it.name||"") && mainLch(it).L < 22 ? {...it, colorHex:"#1a1a1a"} : it;
-};
-function lookScore(l, me, liked){
-  const its = lookPieces(l).map(styleOf), of = c => its.filter(i=>i.category===c), tops = of("top"), legs = of("bottom")[0], shoes = of("shoes")[0]; let over = of("outerwear")[0], body = tops[0], s = 0; const why = [];
+const styleOf = k => S.items.get(k) || {name:k, category:pieceKind(k), colors:[Object.keys(COLOR_HEX).find(c=>k.toLowerCase().startsWith(c)) || k.toLowerCase()], ...(S.pieceInfo.get(k)||{})};
+// A jacket the owner calls black is drawn black, whatever the photo measured
+const trueBlack = it => /^black\b/i.test(it.name||"") && mainLch(it).L < 22 ? {...it, colorHex:"#1a1a1a", colors:["black",...(it.colors||[]).slice(1)]} : it;
+function lookScore(l, me, liked){ const [s,why] = styleScore(lookPieces(l).map(styleOf), me); return [s + liked(l.itemIds||[])*.8, why]; }
+function styleScore(pieces, me){
+  const its = pieces.map(trueBlack), of = c => its.filter(i=>i.category===c), tops = of("top").concat(of("dress")), legs = of("bottom")[0] || of("dress")[0], shoes = of("shoes")[0]; let over = of("outerwear")[0], body = tops[0], s = 0; const why = [];
   if (!body || !legs) return [-9,[]];
   const say = (v,text) => { s += v; if (text && v > .3) why.push([v,text]); };
   if (tops.length > 1){ const tee = tops.find(isTee) || tops[1], other = tops.find(i=>i!==tee); // a zip jumper hides the tee, an open shirt works like a jacket
@@ -1298,18 +1274,18 @@ function lookScore(l, me, liked){
 
   // colour between the layers; with a jacket on, the jacket is most of what you see
   if (over){ const [a,t1] = pairColor(over,body), [b,t2] = pairColor(over,legs), [c] = pairColor(body,legs); say(a*.65,t1); say(b*.75,t2); s += c*.35 + .3; }
-  else say(...pairColor(body,legs));
-  const main = over || body, light = [over,body,legs].filter(Boolean).map(i=>mainLch(i).L), range = Math.max(...light)-Math.min(...light);
+  else if (body !== legs) say(...pairColor(body,legs));
+  const main = over || body, parts = [...new Set([over,body,legs].filter(Boolean))], light = parts.map(i=>mainLch(i).L), range = Math.max(...light)-Math.min(...light);
   if (me.contrast === "high") s += Math.min(range,60)/60*.5; else if (me.contrast === "low" && range > 40) s -= (range-40)/60*.5;
   if (light.every(L=>L>72)) s -= .5; // pale all over looks washed out
 
   // one thing to look at: none is a bit plain, two fight each other
-  const busy = [over,body,legs].filter(i=>i && patterned(i)), strong = [over,body,legs].filter(i=>i && !isNeutral(i) && !patterned(i));
+  const busy = parts.filter(patterned), strong = parts.filter(i=>!isNeutral(i) && !patterned(i));
   if (busy.length > 1) s -= 1.4*(busy.length-1); else if (busy.length + strong.length === 1) say(.45, busy.length ? "one print, the rest kept plain" : "one strong color, the rest kept calm"); else if (!busy.length && !strong.length) s -= .15; else s -= .25*(busy.length+strong.length-2);
-  if (busy.length === 1 && [body,legs,over].some(i=>i && i!==busy[0] && echo(busy[0],i))) say(.35,"a color in the print is picked up again");
+  if (busy.length === 1 && parts.some(i=>i!==busy[0] && echo(busy[0],i))) say(.35,"a color in the print is picked up again");
 
   // shoes
-  if (shoes){ const shoe = mainLch(shoes), leg = mainLch(legs), dark = [over,body,legs].some(i=>i && mainLch(i).L < 30);
+  if (shoes){ const shoe = mainLch(shoes), leg = mainLch(legs), dark = light.some(L=>L < 30);
     if (shoe.L < 35) leg.L > 72 && !dark ? s -= .6 : say(leg.L < 35 ? .35 : dark ? .2 : 0, "the shoes carry on the dark line of the trousers");
     else s += leg.L > 72 ? .25 : isTee(body) || light.some(L=>L>72) ? .25 : .05; }
 
@@ -1323,7 +1299,7 @@ function lookScore(l, me, liked){
 
   // the person
   const [f,t] = me.face(main); say(f*(over ? .6 : 1), t); if (over) s += me.face(body)[0]*.4;
-  s += (me.cut(body)+me.cut(legs))*.6 + liked(l.itemIds||[])*.8;
+  s += (me.cut(body)+me.cut(legs))*.6;
   return [s, [...new Set(why.sort((a,b)=>b[0]-a[0]).map(x=>x[1]))].slice(0,2)];
 }
 // Best first. Kept in S.looks, so every list, filter and Previous/Next follows the same order.
@@ -1347,7 +1323,7 @@ function topThree(ranked){
     left.sort((a,b)=>worth(b)-worth(a)); const x = left.shift(); out.push(x);
     for (let i=left.length-1;i>=0;i--) if (topOf(left[i])===topOf(x)) left.splice(i,1);
   }
-  return out;
+  return out.sort((a,b)=>b.s-a.s);
 }
 function itemLine(i){ return `${i.id} | ${i.name} | ${i.category}${i.subtype?"/"+i.subtype:""} | ${(i.colors||[]).join("/")} | ${i.pattern} | dressiness ${i.formality} | warmth ${i.warmth} | ${i.fabric||"?"}${i.fit&&i.fit!=="n/a"?" | "+i.fit:""}`; }
 function profileText(){
@@ -1394,20 +1370,21 @@ Extra request (this comes first): ${extra||"none"}
 About the person:
 ${profileText()}
 
-Candidate outfits, scored for color, occasion, weather and fit, best first (pick from these only):
-${ranked.map((x,i)=>`#${i} (${x.s.toFixed(1)}): `+comboItems(x.c).map(p=>`${p.name}${x.held.has(p.id)?" (OLD)":""} [${(p.colors||[]).join("/")} ${p.colorHex||""}, ${p.pattern}, ${p.fabric}${p.fit&&p.fit!=="n/a"?", "+p.fit+" fit":""}${p.sleeves&&p.sleeves!=="unsure"&&p.category==="top"?", "+p.sleeves+" sleeves":""}]`).join(" + ")+(x.why.length?` | ${x.why.join("; ")}`:"")).join("\n")}
+Candidate outfits, scored for how the whole outfit looks, then occasion, weather and recent wear, best first (pick from these only):
+${ranked.map((x,i)=>`#${i} (${x.s.toFixed(1)}): `+comboItems(x.c).map(trueBlack).map(p=>`${p.name}${x.held.has(p.id)?" (OLD)":""} [${(p.colors||[]).join("/")} ${p.colorHex||""}, ${p.pattern}, ${p.fabric}${p.fit&&p.fit!=="n/a"?", "+p.fit+" fit":""}${p.sleeves&&p.sleeves!=="unsure"&&p.category==="top"?", "+p.sleeves+" sleeves":""}]`).join(" + ")+(x.why.length?` | ${x.why.join("; ")}`:"")).join("\n")}
 
 Accessories available (optional, at most one per outfit):
 ${accs.map(itemLine).join("\n")||"none"}
 
 Choose the best 3 for today, best first. Each must have a different top, use at least two different bottoms across the three unless the request rules that out, and they should feel like three different looks, not one look with small swaps.
-Judge like a stylist, not by the scores alone: do the main colors work together, is there one clear focus, does a print have calm pieces around it, do the shapes balance on this person, and does the color near the face suit their skin? Reject anything that looks accidental, such as almost-matching shades.
+Stay near the top of the list: the scores are the person's own ranking. Go lower only for the extra request or when an outfit clearly fails one of these checks: do the main colors work together, is there one clear focus, does a print have calm pieces around it, do the shapes balance on this person, and does the color near the face suit their skin? Reject anything that looks accidental, such as almost-matching shades.
 Pieces marked OLD are worn out and being replaced: avoid them unless the request asks for one or nothing else works.
 In "why", name the actual colors or cut that make it work. Don't mention scores.
 Reply with only JSON: {"picks":[{"index":number,"accessoryId":string or null,"name":"a 2-5 word name for the look","why":"one or two sentences, plain and specific"}]}`;
   try {
     const r = await ask(prompt, {cache:false});
-    const picks = (r.picks||[]).filter(p=>combos[p.index]).slice(0,3).map(p=>({
+    const chosen = (r.picks||[]).filter(p=>combos[p.index]).slice(0,3); if (!extra) chosen.sort((a,b)=>a.index-b.index); // best looking first, unless a request decides
+    const picks = chosen.map(p=>({
       combo:{...combos[p.index], acc: S.items.get(p.accessoryId) || null},
       name:String(p.name||"Today's pick").slice(0,60), why:String(p.why||"").slice(0,400)}));
     // keep three different tops even if Claude repeats one
