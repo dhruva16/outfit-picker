@@ -8,6 +8,7 @@ const os = require("os");
 const { spawn, execFile } = require("child_process");
 const photos = require("./photos");
 const studio = require("./studio");
+const telegram = require("./telegram");
 let sharp = null; try { sharp = require("sharp"); } catch {}
 
 const ROOT = __dirname;
@@ -578,14 +579,15 @@ const server = http.createServer(async (req, res) => {
 
 // Live updates: when the app's own code changes on disk, restart cleanly (the login service starts it again).
 // Pages update on the next reload without a restart; new packages are installed automatically.
-function busyNow() { return rebuilding.size > 0 || scanning.size > 0 || !!(job && job.running); }
+let bot = null;
+function busyNow() { return !!(bot && bot.busy()) || rebuilding.size > 0 || scanning.size > 0 || !!(job && job.running); }
 function restartWhenIdle(reason) {
   if (busyNow()) return setTimeout(() => restartWhenIdle(reason), 5000);
   console.log(`  ${reason}, restarting...`);
   setTimeout(() => process.exit(0), 300);
 }
 let changeTimer = null;
-for (const f of ["server.js", "photos.js", "studio.js", "studio.py", "package.json"]) {
+for (const f of ["server.js", "photos.js", "studio.js", "studio.py", "shop.js", "telegram.js", "package.json"]) {
   try { fs.watch(path.join(ROOT, f), () => { clearTimeout(changeTimer); changeTimer = setTimeout(() => restartWhenIdle("App updated"), 1500); }); } catch {}
 }
 (function installPackagesIfChanged() {
@@ -602,6 +604,8 @@ for (const f of ["server.js", "photos.js", "studio.js", "studio.py", "package.js
 })();
 
 server.listen(PORT, "127.0.0.1", () => {
+  const token = process.env.TELEGRAM_BOT_TOKEN; delete process.env.TELEGRAM_BOT_TOKEN; // kept away from the programs this server starts
+  if (token) bot = telegram.start({ token, data: DATA, getDb: () => db, persist, ask: askClaude, assetFile: assetPath });
   console.log(`\n  Wardrobe is running at http://localhost:${PORT}\n`);
   console.log(studio.available() ? "  Photo studio: on\n" : "  Photo studio: off. Run install.sh again.\n");
   console.log(photos.available() ? "  Photo cleanup: on\n" : "  Photo cleanup: off (" + (photos.loadError() && photos.loadError().message) + "). Run install.sh again.\n");
