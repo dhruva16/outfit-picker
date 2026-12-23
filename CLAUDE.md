@@ -5,7 +5,7 @@ A local wardrobe app: Node server with no framework, one HTML page, `claude -p` 
 ## Where it runs
 
 - This folder is the source. The running copy is `~/.outfit-picker` (port 3000, launchd service `com.outfitpicker.server`).
-- To deploy, copy `server.js photos.js studio.js studio.py shop.js telegram.js package.json` to `~/.outfit-picker/` and `public/index.html` to `~/.outfit-picker/public/`. The server restarts itself once it's idle. `install.sh` does a full install.
+- To deploy, copy `server.js photos.js studio.js studio.py shop.js stylist.js draw.js telegram.js package.json` to `~/.outfit-picker/` and `public/index.html` to `~/.outfit-picker/public/`. The server restarts itself once it's idle. `install.sh` does a full install.
 - The closet (`data/db.json`) and photos (`data/assets/`) exist only in `~/.outfit-picker/data`. They are personal: never commit them. Back up `db.json` before changing data.
 - Node may not be on PATH. Use `~/.outfit-picker/node/bin/node`.
 - To test safely, copy the app and its `data` to a temp folder, link `node_modules` and `py`, and run it with another `PORT` and the service's `CLAUDE_BIN`, `PATH` and `CLAUDE_CONFIG_DIR`.
@@ -63,11 +63,17 @@ Pointing at a piece on a figure lights it up and shows its details (`bodyMap`, `
 
 The page's look is described in `DESIGN.md`. Follow it.
 
-## Telegram bot (telegram.js, shop.js)
+## Telegram bot (telegram.js, stylist.js, shop.js, draw.js)
 
-The owner sends a photo from a shop. `judge` has Sonnet read it once (`PROMPT`), then `decide`: a match with the shopping list means buy it; anything else gets 1 to 5.
+**Questions** go to Opus (`stylist.js`) with the whole wardrobe, the shopping list, every rendered outfit (`looks`, best first), the last pieces photographed in shops, the last pictures sent and the recent chat. It answers with `reply` plus what to send: `looks` (rendered outfits), `draw` (new outfits by piece key) or `trio` (three with a shop piece: jacket, no jacket, random). `resolve` keeps only pieces and outfits that exist, and sends the rendered picture when an outfit to draw already has one. It draws only when the owner clearly asks for a new picture (they asked for this); "outfits" always means rendered ones.
 
-- The score is half maths, half Sonnet's `taste` (jackets and shoes 35% maths, accessories all taste). The maths is `styleScore` taken straight from `public/index.html` (`page()` cuts it out between markers), averaged over the best outfit with each partner piece and placed on `SCALE`. Same job as an owned piece: at most 2. Breaks a rule: 1. Taste of 2 or less caps the score, and 5 needs taste 5.
+**Drawing** (`draw.js`) follows the batch recipe: `render-queue/base.jpg`, the pieces' pictures and wording from `render-queue/pieces.json`, then the real face pasted back. A shop photo is first redrawn as a clean product photo. Sonnet checks each picture and it's redrawn once if something is plainly wrong. Each outfit is sent as soon as it's finished, and the chat keeps working meanwhile. Drawn outfits are only sent, not added to Rendered outfits.
+
+Chat memory is in `data/telegram-chat.json` and the newest ten shop photos in `data/shop-photos/`. Both are personal: never commit them.
+
+**Shop photos**: `judge` has Opus read it once (`PROMPT`), then `decide`: a match with the shopping list means buy it; anything else gets 1 to 5.
+
+- The score is half maths, half Opus's `taste` (jackets and shoes 35% maths, accessories all taste). The maths is `styleScore` taken straight from `public/index.html` (`page()` cuts it out between markers), averaged over the best outfit with each partner piece and placed on `SCALE`. Same job as an owned piece: at most 2. Breaks a rule: 1. Taste of 2 or less caps the score, and 5 needs taste 5.
 - Shopping list: `data/users/local/shopping/<id>` (`name`, `want`, `limit` in A$, `qty`, `left`, `piece` = the name used in rendered outfits, ticked in the profile's `bought`). Rules such as no hoodies: `shopRules` in the profile. Both are personal: never commit them.
 - `telegram-setup.sh` asks for the bot token, stores it in `~/.outfit-picker/.env` (`TELEGRAM_BOT_TOKEN`) and prints a one-time pairing link. Only the paired chat (`data/telegram.json`) gets answers. The token is removed from `process.env` at start so child programs never see it; never log it.
 - It asks Telegram for messages, so it only answers while the Mac is awake. Messages sent meanwhile (up to a day) are answered when it wakes.

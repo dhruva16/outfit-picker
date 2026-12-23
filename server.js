@@ -587,7 +587,7 @@ function restartWhenIdle(reason) {
   setTimeout(() => process.exit(0), 300);
 }
 let changeTimer = null;
-for (const f of ["server.js", "photos.js", "studio.js", "studio.py", "shop.js", "telegram.js", "package.json"]) {
+for (const f of ["server.js", "photos.js", "studio.js", "studio.py", "shop.js", "stylist.js", "draw.js", "telegram.js", "package.json"]) {
   try { fs.watch(path.join(ROOT, f), () => { clearTimeout(changeTimer); changeTimer = setTimeout(() => restartWhenIdle("App updated"), 1500); }); } catch {}
 }
 (function installPackagesIfChanged() {

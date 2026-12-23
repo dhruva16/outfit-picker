@@ -44,7 +44,7 @@ def main():
                 prompt=job["prompt"],
                 width=int(job["width"]),
                 height=int(job["height"]),
-                image_paths=[job["input"]],
+                image_paths=job.get("inputs") or [job["input"]],
                 num_inference_steps=int(job.get("steps", 4)),
                 guidance=1.0,
             )

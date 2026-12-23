@@ -99,7 +99,7 @@ sleep 1
 
 # Copy the app out of Desktop (macOS blocks background apps from reading Desktop).
 mkdir -p "$DEST/public" "$DEST/logs"
-cp "$SRC/server.js" "$SRC/photos.js" "$SRC/studio.js" "$SRC/studio.py" "$SRC/shop.js" "$SRC/telegram.js" "$SRC/package.json" "$DEST/"
+cp "$SRC/server.js" "$SRC/photos.js" "$SRC/studio.js" "$SRC/studio.py" "$SRC/shop.js" "$SRC/stylist.js" "$SRC/draw.js" "$SRC/telegram.js" "$SRC/package.json" "$DEST/"
 cp "$SRC/public/index.html" "$DEST/public/"
 if [ -f "$SRC/.env" ]; then cp "$SRC/.env" "$DEST/.env"; fi
 # Bring over anything saved while running it from this folder.

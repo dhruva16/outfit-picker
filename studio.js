@@ -49,7 +49,7 @@ function touch() {
 
 // One image at a time: the model uses the Mac's GPU fully.
 let chain = Promise.resolve();
-function generate({ input, output, prompt, width, height, seed }) {
+function generate({ input, inputs, output, prompt, width, height, seed }) {
   const run = async () => {
     await start();
     const id = ++seq;
@@ -57,7 +57,7 @@ function generate({ input, output, prompt, width, height, seed }) {
       const timer = setTimeout(() => { waiting.delete(id); reject(new Error("Photo studio took too long")); if (proc) proc.kill(); }, JOB_MS);
       waiting.set(id, { resolve, reject, timer });
     });
-    proc.stdin.write(JSON.stringify({ id, input, output, prompt, width, height, seed, steps: 4 }) + "\n");
+    proc.stdin.write(JSON.stringify({ id, input, inputs, output, prompt, width, height, seed, steps: 4 }) + "\n");
     try { await done; } finally { touch(); }
   };
   const p = chain.then(run, run); chain = p.catch(() => {}); return p;
