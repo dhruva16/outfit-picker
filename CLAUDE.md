@@ -69,6 +69,8 @@ The page's look is described in `DESIGN.md`. Follow it.
 
 **Drawing** (`draw.js`) follows the batch recipe: `render-queue/base.jpg`, the pieces' pictures and wording from `render-queue/pieces.json`, then the real face pasted back. A shop photo is first redrawn as a clean product photo. Sonnet checks each picture and it's redrawn once if something is plainly wrong. Each outfit is sent as soon as it's finished, and the chat keeps working meanwhile. Drawn outfits are only sent, not added to Rendered outfits.
 
+**Reasons and ratings**: Opus gets every rendered outfit's rating and reasons (`outOf5`, `scorer().why`), how many good outfits each piece makes, and the best and weakest pairings (`pairings`) of the piece being discussed, so it never invents a number. `about` in its reply keeps the topic for the next message, and a shop photo under discussion is attached again. The last 40 messages are remembered. The owner's name for a piece beats its photo colour (`colours`: the black zip jacket reads as navy).
+
 Chat memory is in `data/telegram-chat.json` and the newest ten shop photos in `data/shop-photos/`. Both are personal: never commit them.
 
 **Shop photos**: `judge` has Opus read it once (`PROMPT`), then `decide`: a match with the shopping list means buy it; anything else gets 1 to 5.

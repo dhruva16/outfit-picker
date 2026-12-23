@@ -25,6 +25,8 @@ function page() {
 const kind = i => { const t = `${i.subtype || ""} ${i.name || ""}`.toLowerCase();
   return /t-shirt|\btee\b|tank/.test(t) ? "tee" : /jumper|knit|sweater|sweatshirt|quarter.zip/.test(t) ? "jumper" : /shorts/.test(t) ? "shorts" : /jean/.test(t) ? "jeans" : /cargo/.test(t) ? "cargos" : /chino|trouser|pant/.test(t) ? "trousers"
     : /puffer/.test(t) ? "puffer" : i.category === "outerwear" ? "jacket" : /polo/.test(t) ? "polo" : /shirt/.test(t) ? "shirt" : i.category; };
+// Some black clothes read as navy in their photo: the owner's name for the piece wins
+const colours = i => /^black\b/i.test(i.name || "") ? ["black", ...(i.colors || []).filter(c => !/black|navy|midnight/i.test(c))] : i.colors || [];
 const isShirt = i => i.category === "top" && kind(i) === "shirt";
 
 // Everything to dress it with: the closet without old clothes, and pieces owned or bought that have no closet photo yet
@@ -32,7 +34,7 @@ function wardrobe(db) {
   const bought = (db[P + "profile/main"] || {}).bought || [], looks = list(db, "looks");
   const toBuy = new Set(looks.flatMap(l => l.buy || []).filter(n => !bought.includes(n)));
   const pieces = list(db, "pieces").filter(p => p.category && p.colorHex);
-  const own = list(db, "items").filter(i => i.tagged && i.category);
+  const own = list(db, "items").filter(i => i.tagged && i.category).map(i => ({ ...i, colors: colours(i) }));
   return { own, owned: [...own.filter(i => !i.old), ...pieces.filter(p => !toBuy.has(p.name))], planned: pieces.filter(p => toBuy.has(p.name)).map(p => ({ ...p, planned: true })) };
 }
 
@@ -48,8 +50,12 @@ function onScale(v, a) {
 function scorer(db) {
   const { api, S } = page(), w = wardrobe(db);
   S.items = new Map(w.own.map(i => [i.id, i])); S.pieceInfo = new Map(); S.looks = []; S.profile = db[P + "profile/main"] || {}; S.feedback = new Map(); S.favs = []; S.history = [];
-  const me = api.personal(); return set => api.styleScore(set, me)[0];
+  const me = api.personal(), rate = set => api.styleScore(set, me)[0];
+  rate.why = set => api.styleScore(set, me)[1].map(t => t.replace(/\bcolor/g, "colour"));
+  return rate;
 }
+// An outfit's looks score as 1 to 5, set from the rendered outfits: the middle one is about 3.2, only the very best get 5
+const outOf5 = v => onScale(v, [1.9, 2.6, 3.2, 3.9, 4.8]).toFixed(1) + "/5";
 function outfitsWith(db, piece) {
   const a = SCALE[piece.category]; if (!a) return null;
   const { api } = page(), w = wardrobe(db), rate = scorer(db);
@@ -70,7 +76,7 @@ function outfitsWith(db, piece) {
   const good = ranked.filter(o => o.score >= GOOD), mean = ranked.reduce((s, o) => s + o.score, 0) / ranked.length;
   // nearly the same plain piece in the closet already
   const twin = api.patterned(piece) ? null : w.owned.find(i => i.category === piece.category && kind(i) === kind(piece) && !api.patterned(i) && api.gapE(api.mainLch(api.trueBlack(i)), api.mainLch(api.trueBlack(piece))) < 10);
-  return { score: onScale(mean, a), good: good.length, now: good.filter(o => !o.set.some(i => i.planned)).length, total: ranked.length, show, twin: twin && twin.name };
+  return { ranked, score: onScale(mean, a), good: good.length, now: good.filter(o => !o.set.some(i => i.planned)).length, total: ranked.length, show, twin: twin && twin.name };
 }
 
 // Three outfits to draw with a new piece: one with a jacket, one without, one random but still good
@@ -118,7 +124,7 @@ Reply with only JSON:
  "taste": 1 to 5, "breaks_rule": "the rule it breaks, or null", "same_as": "name or null",
  "answer": "if they sent a message with the photo, a direct answer to it in 1 to 3 short sentences, starting with a clear yes or no when it is a yes or no question, based on their closet and list. Whether it fits their body can't be seen in a photo: judge the cut and say to try it on. null if there was no message",
  "wants_drawing": true only if their message asks to draw, render or show it on them, "draw_words": "one phrase describing exactly this garment for an image model, starting with 'the', with colour, material, cut, sleeves, neckline and any print",
- "why": "one short sentence for the person, plain and specific", "try_on": "one short thing to check in the shop, such as the shoulder fit or whether it's see-through"}`;
+ "why": "2 to 4 short sentences for the person with the real reasons: the colour on them, the cut, which pieces they own it works or clashes with (by name), and what it adds or repeats. Don't repeat the answer or mention scores", "try_on": "one short thing to check in the shop, such as the shoulder fit or whether it's see-through"}`;
 };
 
 const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
@@ -130,32 +136,37 @@ function pieceFrom(r) {
     formality: num(r.formality, 1, 5, 2), warmth: num(r.warmth, 1, 5, 2), fit: one(r.fit, ["slim", "regular", "relaxed", "oversized"], "regular"), sleeves: one(r.sleeves, ["short", "long", "none"], "none") };
 }
 
+function blend(piece, o, taste) {
+  const share = { top: .5, bottom: .5, outerwear: .35, shoes: .35 }[piece.category] || 0; // jackets and shoes go with most things, so the maths says less
+  const score = Math.min(o ? o.score * share + taste * (1 - share) : taste, taste <= 2 ? taste : taste < 5 ? 4 : 5); // 5 means must buy, so both have to agree
+  return Math.min(5, Math.max(1, Math.round(score)));
+}
 const WORDS = { 5: "Must buy", 4: "Good buy", 3: "Only if you love it", 2: "Skip it", 1: "Don't buy it" };
 function decide(db, r) {
   if (!r || r.clothing === false) return { kind: "none" };
   const piece = pieceFrom(r), want = shopping(db).find(x => x.id === r.list_id), match = want ? one(r.match, ["yes", "close"], "no") : "no";
   if (match === "yes") {
-    const over = want.limit && r.currency === "AUD" && Number(r.price_number) > want.limit;
-    return { kind: "list", piece, want, over };
+    const over = want.limit && r.currency === "AUD" && Number(r.price_number) > want.limit, o = outfitsWith(db, piece), taste = num(r.taste, 1, 5, 4);
+    return { kind: "list", piece, want, over, outfits: o, taste, score: blend(piece, o, taste) };
   }
   const o = outfitsWith(db, piece), taste = num(r.taste, 1, 5, 3), own = wardrobe(db).owned.map(i => i.name);
-  const share = { top: .5, bottom: .5, outerwear: .35, shoes: .35 }[piece.category] || 0; // jackets and shoes go with most things, so the maths says less
-  let score = o ? o.score * share + taste * (1 - share) : taste;
+  let score = blend(piece, o, taste);
   const twin = (own.includes(r.same_as) && r.same_as) || (o && o.twin) || null;
   if (twin) score = Math.min(score, 2);
   if (r.breaks_rule) score = Math.min(score, 1);
-  score = Math.min(score, taste <= 2 ? taste : taste < 5 ? 4 : 5); // 5 means must buy, so both have to agree
-  score = Math.min(5, Math.max(1, Math.round(score)));
   return { kind: "score", piece, score, outfits: o, twin, taste, near: match === "close" ? want : null };
 }
 
+const goes = o => `It makes ${o.good} good outfit${o.good === 1 ? "" : "s"} out of ${o.total} tried${o.now < o.good ? `, ${o.now} with clothes you have now` : ""}.${o.show.length ? " The best:\n" + o.show.map((x, i) => `${i + 1}. ${x.set.filter(p => !p.isNew).map(p => p.name.replace(/ \(.*\)$/, "") + (p.planned ? " (to buy)" : "")).join(", ")}: ${outOf5(x.score)}`).join("\n") : ""}`;
 function words(d, r) {
-  const say = [], tag = r && r.price ? ` The tag says ${String(r.price).slice(0, 30)}.` : "", why = String((r && r.why) || "").slice(0, 300), tryOn = String((r && r.try_on) || "").slice(0, 200);
+  const say = [], tag = r && r.price ? ` The tag says ${String(r.price).slice(0, 30)}.` : "", why = String((r && r.why) || "").slice(0, 700), tryOn = String((r && r.try_on) || "").slice(0, 200);
   if (d.kind === "none") return "I can't see a piece of clothing in that photo. Try again with the piece filling most of the picture.";
-  const reply = String((r && r.answer) || "").slice(0, 400);
+  const reply = String((r && r.answer) || "").slice(0, 600);
   if (d.kind === "list") {
     say.push(d.over ? `✅ It's on your list, but over your limit\n${d.want.name}` : `✅ On your list: buy it\n${d.want.name}`, `Your limit is A$${d.want.limit}.${tag}`);
     if (reply) say.push(reply);
+    if (!reply && why) say.push(why);
+    say.push(`With your clothes: ${"★".repeat(d.score)}${"☆".repeat(5 - d.score)} ${d.score}/5`); if (d.outfits) say.push(goes(d.outfits));
     if (d.want.left > 1) say.push(`You need ${d.want.left} of these.`);
   } else {
     const o = d.outfits;
@@ -163,13 +174,14 @@ function words(d, r) {
     say.push(d.near ? `Not quite what's on your list (${d.near.name}): ${(Array.isArray(r.off) ? r.off : []).slice(0, 3).join(", ") || "it's a bit different"}.` : "Not on your shopping list.");
     if (r.breaks_rule) say.push(`It goes against your own rule: ${String(r.breaks_rule).slice(0, 120).replace(/\.+$/, "")}.`);
     if (d.twin) say.push(`You already have something that does the same job: ${d.twin}.`);
-    if (reply || why) say.push(reply || why);
-    if (o && d.score >= 3) say.push(`It makes ${o.good} good outfit${o.good === 1 ? "" : "s"} out of ${o.total} tried${o.now < o.good ? `, ${o.now} with clothes you have now` : ""}.${o.show.length ? "\n" + o.show.map((x, i) => `${i + 1}. ${x.set.filter(p => !p.isNew).map(p => p.name.replace(/ \(.*\)$/, "") + (p.planned ? " (to buy)" : "")).join(", ")}`).join("\n") : ""}`);
+    if (reply) say.push(reply);
+    if (why) say.push(why);
+    if (o && d.score >= 3) say.push(goes(o));
     if (tag) say.push(tag.trim());
   }
   if (tryOn && (d.kind === "list" || d.score >= 3)) say.push(`Check in the shop: ${tryOn}`);
   if (r && r.others > 0) say.push("There are other pieces in the photo. Send a closer one if you meant a different piece.");
-  return say.join("\n\n").slice(0, 1020);
+  return say.join("\n\n").slice(0, 3500);
 }
 
 // Three outfits side by side, with the shop photo as the new piece
@@ -201,7 +213,7 @@ async function judge({ db, photo, caption, ask, assetFile }) {
   const small = await sharp(photo).rotate().resize(1400, 1400, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
   const r = await ask({ prompt: PROMPT(db, caption), images: ["data:image/jpeg;base64," + small.toString("base64")], model: "opus" });
   const d = decide(db, r); let image = null;
-  if (d.kind === "score" && d.score >= 3) try { image = await board(d, photo, r, assetFile); } catch (e) { console.error("shop picture:", e.message); }
+  if (d.kind !== "none" && d.score >= 3) try { image = await board(d, photo, r, assetFile); } catch (e) { console.error("shop picture:", e.message); }
   return { text: words(d, r), image, want: d.kind === "list" ? d.want : null, read: r, result: d };
 }
 
@@ -217,4 +229,4 @@ function setBought(db, id, yes) {
   return db[key];
 }
 
-module.exports = { judge, decide, words, listText, setBought, outfitsWith, wardrobe, scorer, trio, bestShoes, photoId: i => page().api.photoId(i) };
+module.exports = { colours, outOf5, judge, decide, words, listText, setBought, outfitsWith, wardrobe, scorer, trio, bestShoes, photoId: i => page().api.photoId(i) };
