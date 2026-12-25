@@ -318,6 +318,7 @@ body:not(.open) :is(header.top,.band,main,.poster),body:not(.open) main::before{
 .sheetfoot .btn{padding-inline:16px}
 .photobox{aspect-ratio:1;border-radius:22px;overflow:hidden;background:var(--c,var(--wash));display:flex}
 .photobox img{width:100%;height:100%;object-fit:contain}
+.itemlooks{width:100%;margin:12px 0 4px}
 .turnbtns{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .saw{font-size:14.5px;color:var(--muted);margin:14px 0 0;max-width:68ch}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 22px;border-radius:99px;font-weight:700;z-index:30;display:none;box-shadow:0 10px 26px -8px rgba(23,32,92,.6)}
@@ -728,7 +729,7 @@ const SCAN_V = 3;
 // opts.queue: ids still to check, when going through several in a row.
 function openItem(id, opts={}){
   const it = S.items.get(id); if (!it) return;
-  const checking = toCheck(it), queue = opts.queue || null;
+  const checking = toCheck(it), queue = opts.queue || null, worn = looksWith(id).length;
   const f = {}, sc = it.scan || {};
   const printsText = (sc.prints||[]).map(p=>p.what + (p.where ? ", " + p.where : "")).join("; ");
   let sleeves = sleevesOf(it), style = it.photoStyle || "rebuild";
@@ -771,7 +772,9 @@ function openItem(id, opts={}){
     checking ? el("h3",{class:"st",text: queue && queue.length > 1 ? `Is this right? ${queue.length} left to check` : "Is this right?"}) : null,
     el("div",{class:"sheetgrid"},
       el("div",{},
-        el("div",{class:"photobox"}, pic), versions,
+        el("div",{class:"photobox"}, pic),
+        checking ? null : worn ? el("button",{class:"btn primary itemlooks",onclick:()=>showLooksWith(id),text:`Show ${n_(worn,"rendered outfit")}`}) : el("p",{class:"small muted itemlooks",text:"Not in a rendered outfit yet."}),
+        versions,
         checking || pid===ownId(it) ? el("div",{class:"turnbtns"}, turnBtn("Turn left",-90), turnBtn("Turn right",90), turnBtn("Mirror",0,true)) : null,
         !checking && it.studioCheck && it.photoSource==="studio" ? el("p",{class:"small muted",style:"margin:6px 0 0",text: studioNote(it.studioCheck)}) : null,
         it.photoSource==="online" && it.onlineSource ? el("a",{class:"small muted",href:it.onlineSource,target:"_blank",rel:"noopener noreferrer",style:"display:block;margin-top:6px",text:"Photo from "+hostOf(it.onlineSource)}) : null,
