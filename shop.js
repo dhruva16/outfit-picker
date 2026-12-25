@@ -229,4 +229,5 @@ function setBought(db, id, yes) {
   return db[key];
 }
 
-module.exports = { colours, outOf5, judge, decide, words, listText, setBought, outfitsWith, wardrobe, scorer, trio, bestShoes, photoId: i => page().api.photoId(i) };
+const looksBuy = db => list(db, "looks").flatMap(l => l.buy || []);
+module.exports = { kind, isShirt, looksBuy, colours, outOf5, judge, decide, words, listText, setBought, outfitsWith, wardrobe, scorer, trio, bestShoes, photoId: i => page().api.photoId(i) };

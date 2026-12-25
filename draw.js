@@ -59,10 +59,11 @@ Reply with only JSON: {"seen": "the outfit you see, top to bottom, with colours"
 
 // Draws every outfit and calls done(outfit, file, note) as each one is finished. The drawing itself is one at a time (studio.js);
 // checks run while the next outfit is being drawn.
-async function drawAll({ sets, seen, ask, assetFile, done, failed }) {
+// strict: a usage limit stops the drawing instead of letting an unchecked picture through.
+async function drawAll({ sets, seen, ask, assetFile, done, failed, strict, tries = 2 }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "outfits-"));
   try {
-    const clean = new Map(), wordsOf = i => { const s = seen.find(x => x.id === i.key); return s ? s.words : (words()[i.key] || words()[i.name] || {}).words || `the ${i.name.replace(/ \(.*\)$/, "")}`; };
+    const clean = new Map(), wordsOf = i => { const s = seen.find(x => x.id === i.key); return s ? s.words : (words()[i.key] || words()[i.name] || {}).words || i.words || `the ${i.name.replace(/ \(.*\)$/, "")}`; };
     const picture = async i => {
       const s = seen.find(x => x.id === i.key);
       if (s) { if (!clean.has(s.id)) clean.set(s.id, cleanPhoto(s, dir)); return clean.get(s.id); }
@@ -75,21 +76,23 @@ async function drawAll({ sets, seen, ask, assetFile, done, failed }) {
       const turn = before; let ready; before = new Promise(r => ready = r); await turn;
       try {
         const { order, prompt } = promptFor(o.set, wordsOf), pics = []; for (const i of order) pics.push(await picture(i));
-        let note = "", last = null, wrong = "";
-        for (let t = 0; t < 2; t++) {
+        let note = "", last = null, wrong = "", checked = false;
+        for (let t = 0; t < tries; t++) {
           const raw = path.join(dir, `o${n}-${t}.png`), out = path.join(dir, `o${n}-${t}.jpg`);
           const drawn = studio.generate({ inputs: [BASE, ...pics.map(p => p.ref)], output: raw, prompt: prompt + note, width: W, height: H, seed: Math.floor(Math.random() * 1e9) }); ready(); await drawn;
           if (await face(raw, out) < .5) { note = " Keep his face, head size and position exactly as in image 1."; continue; }
           last = out;
-          const c = await ask({ prompt: CHECK(order, wordsOf), files: [out, ...pics.map(p => p.truth)], model: "sonnet" }).catch(() => null);
+          const c = await ask({ prompt: CHECK(order, wordsOf), files: [out, ...pics.map(p => p.truth)], model: "sonnet" }).catch(e => { if (strict && e && /rate_limited|no_claude/.test(e.code)) throw e; return null; });
+          checked = !!c;
           if (!c || c.ok !== false) { wrong = ""; break; }
           const w = (Array.isArray(c.wrong) ? c.wrong : []).slice(0, 3); wrong = w.map(x => String(x.part)).join(" and ").slice(0, 80) || "something";
           note = " Important corrections, because the last picture was wrong: " + w.map(x => `${x.part} was ${x.now}, it must be ${x.should_be}`).join("; ").slice(0, 500) + ".";
         }
         if (!last) throw new Error("the face didn't match");
-        await done(o, last, wrong ? `The ${wrong} didn't come out quite right in this picture.` : "");
+        await done(o, last, wrong ? `The ${wrong} didn't come out quite right in this picture.` : "", checked);
       } catch (e) { await failed(o, e); } finally { ready(); }
     }));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
-module.exports = { available, drawAll };
+const shortName = i => (words()[i.key] || words()[i.name] || {}).short || i.short || i.name.replace(/ \(.*\)$/, "");
+module.exports = { available, drawAll, shortName };

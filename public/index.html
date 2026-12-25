@@ -204,6 +204,9 @@ details summary{cursor:pointer;font:800 21px/1.15 var(--display);font-stretch:10
 .tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:22px}
 .tools:empty{display:none}
 .tools .prog{font-size:14px}
+.making{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:10px 16px;border-radius:22px;background:var(--wash)}
+.making img{width:52px;height:52px;object-fit:contain}
+.making .btn{margin-left:auto}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(178px,1fr));gap:26px 16px}
 @media (max-width:480px){.grid{grid-template-columns:1fr 1fr;gap:20px 12px}}
 .tag{padding:0;border:0;background:none;cursor:pointer;text-align:left;display:flex;flex-direction:column;gap:2px}
@@ -394,7 +397,7 @@ body:not(.open) :is(header.top,.band,main,.poster),body:not(.open) main::before{
   <!-- CLOSET -->
   <section class="view" id="v-closet">
     <div class="band"><h2>Closet</h2>
-    <p class="lead">Add a photo of each piece. Claude reads it, you check the details, then it's rebuilt into a clean photo.</p>
+    <p class="lead">Add a photo of each piece. The clean photo and new outfits are made for you.</p>
     <div class="drop" id="drop" role="button" tabindex="0">
       <b>Add clothes</b><br><span class="muted small">Drop photos here or tap to choose. You can pick many at once.</span>
       <input type="file" id="fileIn" accept="image/*" multiple hidden>
@@ -668,12 +671,11 @@ async function runQueue(){
       const origId = (await S.assets.upload(await toBlob(scaled(bmp, 1600),"image/jpeg",.9))).id;
       const added = await S.db.collection(`data/users/${S.uid}/items`).add({
         ...cleanTags({name:f.name.replace(/\.[^.]+$/,"")}), category: null, tagged: false,
-        originalId: origId, useCutout: false, photoSource: "own",
+        originalId: origId, useCutout: false, photoSource: "own", auto: {step:"read", at:Date.now()},
         inLaundry:false, wearCount:0, lastWorn:null, createdAt:Date.now()
       });
-      st.textContent = "Reading the photo";
-      try { await api("POST","/api/photo/scan",{itemId:added.id}); st.textContent = "Read. Check its details next."; }
-      catch(e){ st.textContent = errCopy(e) + " Use “Read photos” to retry."; }
+      try { await api("POST","/api/auto",{itemId:added.id}); st.textContent = "Added. Its clean photo and outfits are on the way."; }
+      catch(e){ st.textContent = errCopy(e); }
       await refresh(); setTimeout(()=>row.remove(), 6000);
     } catch(e){ st.textContent = "Couldn't add this photo. Try again."; st.className="err"; console.error(e); }
   }
@@ -724,7 +726,13 @@ function renderCloset(){
     ));
   }
 }
-const toCheck = it => it.scanV === SCAN_V && !it.confirmed;
+const autoOn = it => !!it.auto && ["read","photo","outfits"].includes(it.auto.step);
+const autoText = it => { const a = it.auto; return a.wait ? (a.wait === "no_claude" ? "Claude is signed out. It carries on once you sign in." : "Claude's usage limit is reached. It carries on by itself.") : a.step === "read" ? "Reading the photo" : a.step === "photo" ? "Making the clean photo" : `Drawing outfits, ${a.made.length} of ${a.plan.length} done`; };
+async function autoStart(id){ try { await api("POST","/api/auto",{itemId:id}); await refresh(); closeSheet(); toast("Making outfits. They appear as they're finished."); } catch(e){ toast("Couldn't start that. Try again."); } }
+// Shows progress while the server works through new clothes
+setInterval(async () => { if (document.hidden || !S.items || ![...S.items.values()].some(autoOn)) return;
+  try { const now = (await api("GET","/api/auto")).state, was = itemsArr().filter(i=>i.auto).map(i=>[i.id,i.auto.step,(i.auto.made||[]).length ?? 0,i.auto.wait||""].join()).sort().join("|"); if (now !== was) await refresh(); } catch(e){} }, 6000);
+const toCheck = it => it.scanV === SCAN_V && !it.confirmed && !autoOn(it);
 const SCAN_V = 3;
 // opts.queue: ids still to check, when going through several in a row.
 function openItem(id, opts={}){
@@ -773,7 +781,7 @@ function openItem(id, opts={}){
     el("div",{class:"sheetgrid"},
       el("div",{},
         el("div",{class:"photobox"}, pic),
-        checking ? null : worn ? el("button",{class:"btn primary itemlooks",onclick:()=>showLooksWith(id),text:`Show ${n_(worn,"rendered outfit")}`}) : el("p",{class:"small muted itemlooks",text:"Not in a rendered outfit yet."}),
+        checking ? null : worn ? el("button",{class:"btn primary itemlooks",onclick:()=>showLooksWith(id),text:`Show ${n_(worn,"rendered outfit")}`}) : autoOn(it) ? el("p",{class:"small muted itemlooks",text:autoText(it)}) : !it.old && S.studio && ["top","bottom","outerwear","shoes"].includes(it.category) ? el("button",{class:"btn primary itemlooks",onclick:()=>autoStart(id),text:"Make rendered outfits"}) : el("p",{class:"small muted itemlooks",text:"Not in a rendered outfit yet."}),
         versions,
         checking || pid===ownId(it) ? el("div",{class:"turnbtns"}, turnBtn("Turn left",-90), turnBtn("Turn right",90), turnBtn("Mirror",0,true)) : null,
         !checking && it.studioCheck && it.photoSource==="studio" ? el("p",{class:"small muted",style:"margin:6px 0 0",text: studioNote(it.studioCheck)}) : null,
@@ -1023,8 +1031,8 @@ function renderPhotoTools(){
   const box = $("#photoTools"); if (!box) return; box.replaceChildren();
   if (!S.itemsLoaded || !S.items.size) return;
   const all = itemsArr(), J = S.job && S.job.running ? S.job : null;
-  const read = all.filter(i => i.originalId && i.scanV !== SCAN_V), check = all.filter(toCheck);
-  const build = all.filter(i => i.originalId && i.confirmed && !i.rebuilt), review = needsReview();
+  const auto = all.filter(autoOn), read = all.filter(i => i.originalId && i.scanV !== SCAN_V && !autoOn(i)), check = all.filter(toCheck);
+  const build = all.filter(i => i.originalId && i.confirmed && !i.rebuilt && !autoOn(i)), review = needsReview();
   const step = (title, line, btn, kind) => {
     const on = J && J.kind === kind;
     return el("li",{}, el("b",{text:title}),
@@ -1034,6 +1042,7 @@ function renderPhotoTools(){
   // the furthest step with something waiting on the owner gets the strong button
   const main = review.length ? "review" : check.length ? "check" : build.length ? "build" : "read";
   const btn = (k, text, fn, off) => el("button",{class:"btn small "+(k===main?"tape":"ghost"),disabled:!!off,onclick:fn,text});
+  for (const i of auto) box.append(el("div",{class:"making"}, el("img",{src:imgOf(i),alt:""}), el("b",{text:i.scanV===SCAN_V ? i.name : "New piece"}), el("span",{role:"status",text:autoText(i)}), i.auto.step==="outfits" && i.auto.made.length ? el("button",{class:"btn ghost small",onclick:()=>showLooksWith(i.id),text:"See them"}) : null));
   if (J || read.length || check.length || build.length || review.length) box.append(el("ol",{class:"flow","aria-label":"Photo steps"},
     step("Read", read.length ? n_(read.length,"photo")+" to read" : "All photos read", read.length ? btn("read","Read photos",()=>jobStart("scan"),J) : null, "scan"),
     step("Check details", check.length ? n_(check.length,"item")+" to check" : "Nothing to check", check.length ? btn("check","Check details",()=>openItem(check[0].id,{queue:check.map(i=>i.id)})) : null),

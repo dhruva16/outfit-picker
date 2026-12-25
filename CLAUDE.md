@@ -5,7 +5,7 @@ A local wardrobe app: Node server with no framework, one HTML page, `claude -p` 
 ## Where it runs
 
 - This folder is the source. The running copy is `~/.outfit-picker` (port 3000, launchd service `com.outfitpicker.server`).
-- To deploy, copy `server.js photos.js studio.js studio.py shop.js stylist.js draw.js telegram.js package.json` to `~/.outfit-picker/` and `public/index.html` to `~/.outfit-picker/public/`. The server restarts itself once it's idle. `install.sh` does a full install.
+- To deploy, copy `server.js photos.js studio.js studio.py shop.js stylist.js draw.js telegram.js auto.js cutout.js package.json` to `~/.outfit-picker/` and `public/index.html` to `~/.outfit-picker/public/`. The server restarts itself once it's idle. `install.sh` does a full install.
 - The closet (`data/db.json`) and photos (`data/assets/`) exist only in `~/.outfit-picker/data`. They are personal: never commit them. Back up `db.json` before changing data.
 - Node may not be on PATH. Use `~/.outfit-picker/node/bin/node`.
 - To test safely, copy the app and its `data` to a temp folder, link `node_modules` and `py`, and run it with another `PORT` and the service's `CLAUDE_BIN`, `PATH` and `CLAUDE_CONFIG_DIR`.
@@ -13,6 +13,10 @@ A local wardrobe app: Node server with no framework, one HTML page, `claude -p` 
 ## Claude accounts
 
 `runClaude` uses `~/.claude-account2` (Claude 2). Only if that is signed out does it use `~/.claude` (Claude 1), with `--setting-sources "" --strict-mcp-config` so personal instructions, hooks and connectors stay out of the app's prompts. Usage limits never trigger the switch.
+
+## After an upload (auto.js)
+
+Everything runs by itself, without asking the owner (they asked for this). `auto` on the item holds the progress: `read` (scan, details accepted, hidden sleeves judged by Opus and marked `sleevesGuessed`), `photo` (rebuild; a near match, score 6 or more, is used without asking; a worse one is redrawn once and then used from 5, and only below that waits in Review while the outfits go on), `outfits` (`plan` picks 8: varied, half with a jacket where that suits, at most 2 with pieces not bought yet; none for old clothes), then `done` or `failed`. Each is drawn by `draw.js`, checked by Sonnet, cut out (`cutout.js`) and saved as look `n-<item>-<n>` with `from`. One that is still wrong after 3 tries isn't added. A restart carries on where it stopped; a usage limit is retried every 20 minutes. `words` and `short` on an item are its wording for the image model and its short name; older pieces have theirs in `render-queue/pieces.json`. **Make rendered outfits** in an item starts it by hand. The steps below are still there for anything done by hand.
 
 ## Photo flow (server.js, prompts in studio.js, pixels in photos.js)
 
