@@ -87,6 +87,10 @@ Chat memory is in `data/telegram-chat.json` and the newest ten shop photos in `d
 - It asks Telegram for messages, so it only answers while the Mac is awake. Messages sent meanwhile (up to a day) are answered when it wakes.
 - To test, set `TELEGRAM_API` to a local stand-in server.
 
+## Stylist files for another chat (export-chat.js)
+
+Makes `my-stylist/My stylist.md` and two labelled pictures of the clothes, for the owner to upload to a chat app. Remake them after the closet or shopping list changes. Run it from the running copy, which has the packages: `cp export-chat.js ~/.outfit-picker/ && cd ~/.outfit-picker && ./node/bin/node export-chat.js data "<source folder>/my-stylist"`. `about.md` and `notes.md` in that folder are written by hand (habits, corrections, undecided buys) and are added to the file, so update them when those change. The whole folder is personal and ignored by git.
+
 ### Next improvements, not started
 
 - If `db.json` can't be read, the server starts empty and the next save overwrites it. Keep a backup and refuse to overwrite.

@@ -11,3 +11,5 @@ node/
 .studio-model
 .impeccable/hook.cache.json
 .DS_Store
+# files for the chat stylist: personal
+my-stylist/
