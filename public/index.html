@@ -161,6 +161,14 @@ details summary{cursor:pointer;font:800 21px/1.15 var(--display);font-stretch:10
 .look{padding:0;border:0;background:none;text-align:left;cursor:pointer;display:block;align-self:start}
 .look .poster{aspect-ratio:3/4.3}
 .look:focus-visible{border-radius:22px}
+details>*{box-sizing:border-box}
+.tripday{cursor:default}
+.tripday .tile{display:block;aspect-ratio:3/4.3;border-radius:22px;background:var(--c);padding:7% 6%}
+.look>small{display:block;margin-top:6px;font-size:14px;line-height:1.4;color:var(--ink)}
+.triphead{scroll-margin-top:130px;margin:30px 0 24px;max-width:640px}.triphead h3{margin:0 0 6px}.triphead p{margin:0 0 4px}
+.kindhead{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.packs{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:12px;font-size:13.5px;font-weight:600;line-height:1.25}
+.packs img{display:block;width:100%;aspect-ratio:1;object-fit:contain;margin-bottom:5px}
 .look b{display:block;margin-top:12px;font-size:17px;line-height:1.2}
 .look>span:last-child{font-size:14px;color:var(--muted)}
 .lookview{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:30px;align-items:center}
@@ -388,9 +396,11 @@ body:not(.open) :is(header.top,.band,main,.poster),body:not(.open) main::before{
           <label class="f">Days<input id="pkDays" type="number" min="1" max="21" value="3"></label>
           <label class="f full">Plans<input id="pkPlans" placeholder="2 office days, 1 dinner, flight back Sunday"></label>
         </div>
-        <button class="btn primary" id="packBtn">Make a packing list</button>
-        <div id="packOut"></div>
+        <div id="pkClothes"></div>
+        <button class="btn primary" id="packBtn">Make my trip outfits</button>
+        <div id="packErr" class="err" role="alert"></div>
       </div>
+      <div id="packOut" aria-live="polite"></div>
     </details>
   </section>
 
@@ -1778,28 +1788,105 @@ $("#occasion").addEventListener("change", ()=>{ ls.set("occasion",$("#occasion")
 $("#pickBtn").addEventListener("click", pickOutfit);
 
 /* ---------------- trip packing ---------------- */
-$("#packBtn").addEventListener("click", async ()=>{
-  const btn = $("#packBtn"), out = $("#packOut"); out.replaceChildren();
-  const items = ready(); if (items.length < 4){ out.append(el("p",{class:"err",text:"Add more clothes first."})); return; }
-  if (!S.sample){ out.append(el("p",{class:"err",text:errCopy({code:"sampling_disabled"})})); return; }
-  busy(btn,true,"Packing…");
-  try{
-    const r = await ask(`Plan a minimal packing list from the user's own clothes for a trip.
-Destination: ${$("#pkWhere").value||"unspecified"}. Days: ${$("#pkDays").value}. Plans: ${$("#pkPlans").value||"general"}.
-${S.canWeb ? "Check the typical weather there for this time of year." : ""}
-About the person:\n${profileText()}
-Their clothes (id | name | type | colors | pattern | dressiness | warmth | fabric):
-${items.map(itemLine).join("\n")}
-Pick as few items as possible that mix into a different outfit each day. Each outfit needs shoes plus top and bottom, or a dress plus shoes.
-Reply with only JSON: {"itemIds":[...],"outfits":[{"day":"Day 1","itemIds":[...],"note":"short"}],"tips":"one or two sentences"}`, {web:S.canWeb, cache:false});
-    const ids = (r.itemIds||[]).filter(id=>S.items.has(id));
-    out.append(el("p",{class:"verdict",text:`Pack ${ids.length} pieces`}),
-      el("div",{class:"mini"}, ids.map(id=>{const i=S.items.get(id); return el("div",{style:"flex:0 0 82px;text-align:center"}, el("img",{src:imgOf(i),alt:"",style:"width:100%;aspect-ratio:1;object-fit:contain"}), el("div",{class:"small muted",text:i.name}));})));
-    for (const o of (r.outfits||[])) out.append(el("p",{class:"small",style:"margin:6px 0"}, el("b",{text:String(o.day||"")+": "}), (o.itemIds||[]).map(id=>S.items.get(id)?.name).filter(Boolean).join(" + "), o.note ? el("span",{class:"muted",text:" · "+o.note}) : null));
-    if (r.tips) out.append(el("p",{class:"small muted",text:String(r.tips)}));
-  }catch(e){ out.append(el("p",{class:"err",text:errCopy(e)})); }
-  finally{ busy(btn,false); }
-});
+// The owner chooses the clothes they can take. Outfits are made and scored here from those alone; Claude only picks among them.
+const trip = new Set(ls.get("tripClothes") || []);
+const tripClothes = () => itemsArr().filter(i=>i.tagged && i.category && trip.has(i.id));
+const tripLacks = items => { const has = c => items.some(i=>i.category===c); return [!has("shoes") && "shoes", !has("dress") && !has("top") && "a top", !has("dress") && !has("bottom") && "a bottom"].filter(Boolean).join(" and "); };
+function renderTrip(){
+  const items = tripClothes(), lacks = tripLacks(items);
+  $("#pkClothes").replaceChildren(el("div",{class:"kindhead"}, el("b",{text:items.length ? `${n_(items.length,"piece")} you can take` : "Choose the clothes you can take"}),
+      el("button",{class:"btn small",onclick:openTrip,text:items.length ? "Change" : "Choose clothes"})),
+    items.length ? el("div",{class:"packs",style:"margin-top:12px"}, items.map(i=>el("img",{src:imgOf(i),alt:i.name,title:i.name}))) : el("p",{class:"small muted",style:"margin:4px 0 0",text:"Outfits are made only from these."}));
+  if (!$("#packBtn .spin")) $("#packBtn").disabled = !!lacks;
+  $("#packErr").textContent = items.length && lacks ? `Add ${lacks} to make outfits.` : "";
+}
+function openTrip(){
+  const body = el("div",{}), foot = el("div",{class:"sheetfoot"}), all = itemsArr().filter(i=>i.tagged && i.category);
+  const draw = focus => {
+    if (focus !== undefined) $("#packOut").replaceChildren(); // the outfits below were made from other clothes
+    ls.set("tripClothes",[...trip]); renderTrip();
+    body.replaceChildren(...CATS.map(c=>{
+      const list = all.filter(i=>i.category===c); if (!list.length) return null;
+      const full = list.every(i=>trip.has(i.id));
+      return el("div",{}, el("div",{class:"kindhead"}, el("h3",{text:CAT_LABEL[c]}), el("button",{class:"btn ghost small","data-k":"all"+c,"aria-label":`${full?"Clear":"Choose all"} ${CAT_LABEL[c].toLowerCase()}`,onclick:()=>{ for (const i of list) full ? trip.delete(i.id) : trip.add(i.id); draw("all"+c); },text:full ? "Clear" : "Choose all"})),
+        el("div",{class:"wearpick"}, list.map(i=>el("button",{"data-k":i.id,"aria-pressed":String(trip.has(i.id)),onclick:()=>{ trip.has(i.id) ? trip.delete(i.id) : trip.add(i.id); draw(i.id); }},
+          pieceArt(i.id), el("span",{text:i.name}), i.inLaundry || i.old ? el("small",{text:i.inLaundry ? "In the wash" : "Old"}) : null))));
+    }).filter(Boolean));
+    const items = tripClothes(), lacks = tripLacks(items);
+    foot.replaceChildren(el("button",{class:"btn primary",disabled:!!lacks,onclick:()=>{ closeSheet(); $("#packBtn").focus(); },text:lacks ? `Add ${lacks}` : `Use these ${n_(items.length,"piece")}`}),
+      el("div",{class:"row"}, items.length ? el("button",{class:"btn ghost",onclick:()=>{ trip.clear(); draw(""); },text:"Clear all"}) : null, el("button",{class:"btn ghost",onclick:closeSheet,text:"Close"})));
+    if (focus) [...body.querySelectorAll("[data-k]")].find(b=>b.dataset.k===focus)?.focus({preventScroll:true});
+  };
+  draw();
+  $("#sheet").replaceChildren(el("h2",{style:"margin:0",text:"What can you take?"}), el("p",{class:"muted",style:"margin:4px 0 18px",text:"Tap everything you could pack. Your trip outfits use only these."}), body, foot);
+  $("#sheet").scrollTop = 0; $("#scrim").classList.add("on");
+}
+/* Every outfit the chosen clothes make, best looking first. Today's weather, what was worn lately and Old don't count for a trip. */
+function tripOutfits(items){
+  const need = {t:23, low:23, rain:false, hot:false}, set = items.map(i=>({...i, old:false, lastWorn:null})), j = judge({id:"trip",min:1,max:5}, need, "", set);
+  const combos = baseCombos(set).filter(compatible), own = x => ({...x, c:Object.fromEntries(Object.entries(x.c).map(([k,i])=>[k,S.items.get(i.id)]))});
+  const best = (cs,n) => varied(cs.map(c=>({c, ...scoreCombo(c,j)})).sort((a,b)=>b.s-a.s), n, 5, 9).map(own);
+  return {plain:best(combos,30), layered:set.some(i=>i.category==="outerwear") ? best(combos.flatMap(c=>withLayers(c,set,{outer:true})),20) : []};
+}
+// Fills days without Claude: the best outfit left, spreading out tops and trousers
+function tripNext(list, used){
+  const n = (k,x) => used.filter(u=>u.c[k] && x.c[k] && u.c[k].id===x.c[k].id).length, last = used[used.length-1];
+  const worth = x => x.s - n("top",x)*2 - n("dress",x)*2 - n("bottom",x)*.6 - used.filter(u=>comboKey(u.c)===comboKey(x.c)).length*8 - (last && last.c.top && last.c.top===x.c.top ? 2 : 0);
+  return list.reduce((a,b)=>worth(b)>worth(a)?b:a);
+}
+async function planTrip(){
+  const btn = $("#packBtn"), out = $("#packOut"), err = $("#packErr"); err.textContent = "";
+  const items = tripClothes(), days = Math.max(1, Math.min(21, Math.round(+$("#pkDays").value) || 1)), {plain, layered} = tripOutfits(items), list = [...plain, ...layered];
+  if (!list.length){ out.replaceChildren(); err.textContent = "These clothes don't make an outfit together. Add a few more."; return; }
+  const plan = []; let info = {};
+  busy(btn, true, "Making outfits…");
+  try {
+    if (!S.sample) throw {code:"sampling_disabled"};
+    const r = await ask(`You are a personal stylist planning outfits for a trip. The person has chosen the only clothes they can take, and the outfits below are made from those.
+
+Destination: ${$("#pkWhere").value.trim()||"not given"}. Days: ${days}. Today is ${todayStr()}. Plans: ${$("#pkPlans").value.trim()||"nothing special"}.
+${S.canWeb && $("#pkWhere").value.trim() ? "Check the usual weather there for the travel dates, or for this time of year if no dates are given." : ""}
+
+About the person:
+${profileText()}
+
+Outfits, scored for how the whole outfit looks (pick from these only):
+${list.map((x,i)=>`#${i} (${x.s.toFixed(1)}): `+comboItems(x.c).map(trueBlack).map(p=>`${p.name} [${(p.colors||[]).join("/")}, ${p.pattern}, ${p.fabric||"?"}, dressiness ${p.formality}, warmth ${p.warmth}${p.sleeves&&p.sleeves!=="unsure"&&p.category==="top"?", "+p.sleeves+" sleeves":""}]`).join(" + ")).join("\n")}
+
+Accessories they can take (optional, at most one per outfit):
+${items.filter(i=>i.category==="accessory").map(itemLine).join("\n")||"none"}
+
+Choose one outfit for every day from 1 to ${days}. Add a second outfit on a day only when a plan needs different clothes. Stay near the top of the scores, and go lower only for the weather or a plan. Use a jacket outfit only when it will be cool enough. Never give two days the same outfit while others suit, don't repeat a top until the others have been worn, and never wear the same top two days running unless there is no other.
+"note" is one short plain sentence on why it suits that day. Don't mention scores or numbers. "missing" is empty unless these clothes can't handle the weather or a plan; then say in one sentence what kind of piece they'd need.
+Reply with only JSON: {"weather":"one short sentence, or empty if unknown","outfits":[{"day":number,"plan":"2-4 words, such as Office or Dinner out","index":number,"accessoryId":string or null,"note":"..."}],"missing":"..."}`, {web:S.canWeb && !!$("#pkWhere").value.trim(), cache:false});
+    for (const o of r.outfits||[]){ const x = list[o.index], day = +o.day, acc = S.items.get(o.accessoryId);
+      if (x && day >= 1 && day <= days && plan.length < days*2) plan.push({...x, c:acc && acc.category==="accessory" && trip.has(acc.id) ? {...x.c, acc} : x.c, day, plan:String(o.plan||"").slice(0,40), note:String(o.note||"").slice(0,240)}); }
+    info = {weather:String(r.weather||"").slice(0,300), missing:String(r.missing||"").slice(0,300)};
+  } catch(e){ info = {failed:errCopy(e) + " These are your best looking outfits instead, without checking the weather."}; }
+  finally { busy(btn, false); }
+  if (tripClothes().map(i=>i.id).join() !== items.map(i=>i.id).join()){ err.textContent = "Your clothes changed while this was running. Make the outfits again."; return; }
+  for (let d=1; d<=days; d++) if (!plan.some(p=>p.day===d)){ const x = tripNext(plain.length ? plain : list, plan); plan.push({...x, day:d, plan:"", note:x.why.length ? x.why.join(", and ").replace(/^./,c=>c.toUpperCase())+"." : ""}); }
+  renderTripPlan(plan.sort((a,b)=>a.day-b.day), info, items);
+}
+function renderTripPlan(plan, info, items){
+  const used = [...new Set(plan.flatMap(p=>comboItems(p.c)))], different = new Set(plan.map(p=>comboItems(p.c).map(i=>i.id).join())).size, left = items.filter(i=>!used.includes(i)), paper = paperPicker();
+  const card = p => {
+    const look = lookFor(p.c), exact = look && look.itemIds.includes(p.c.shoes.id) ? look : null, title = el("b",{text:`Day ${p.day}${p.plan ? `, ${p.plan.replace(/^./,c=>c.toLowerCase())}` : ""}`});
+    const text = [title, el("small",{text:comboItems(p.c).map(i=>i.name).join(", ")}), p.note ? el("small",{class:"muted",text:p.note}) : null];
+    if (exact) return el("button",{class:"look",onclick:()=>openLook(exact.id)}, poster(exact), ...text);
+    const b = el("div",{class:"board"}); renderBoard(b, p.c);
+    return el("div",{class:"look tripday"}, el("div",{class:"tile",style:`--c:${soft(paper(comboItems(p.c).map(i=>i.colorHex).filter(Boolean)))}`}, b), ...text);
+  };
+  $("#packOut").replaceChildren(
+    el("div",{class:"triphead"}, el("h3",{text:`${n_(different,"outfit")} from ${n_(used.length,"piece")}`}), info.failed ? el("p",{class:"err",text:info.failed}) : null,
+      different < plan.length ? el("p",{text:"Some days repeat an outfit. Add another top or bottom for more variety."}) : null, info.weather ? el("p",{text:info.weather}) : null, info.missing ? el("p",{}, el("b",{text:"Worth knowing: "}), info.missing) : null),
+    el("div",{class:"lookgrid"}, plan.map(card)),
+    el("div",{class:"triphead"}, el("h3",{text:"Pack these"}), left.length ? el("p",{class:"muted",text:`You can leave these at home: ${left.map(i=>i.name).join(", ")}.`}) : null),
+    el("div",{class:"packs",style:"max-width:640px"}, used.map(i=>el("div",{}, el("img",{src:imgOf(i),alt:""}), i.name, i.inLaundry ? el("small",{class:"muted",style:"display:block;font-weight:500",text:"In the wash"}) : null))));
+  $("#packOut .triphead").scrollIntoView({block:"start"});
+}
+$("#packWrap").addEventListener("toggle", renderTrip);
+$("#packBtn").addEventListener("click", planTrip);
 
 /* ---------------- overview ---------------- */
 function versatility(items){

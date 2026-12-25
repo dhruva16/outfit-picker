@@ -49,6 +49,8 @@ Item state: `scanV === 3` read, `confirmed`, `rebuilt`, `draft`.
 - `weatherNeeds(occ)` uses the temperature for the hours the outfit is worn.
 - Shoes never count as patterned: the Sambas are tagged striped, which used to block every printed top.
 
+**Pack for a trip** (`openTrip`, `planTrip`): the owner taps the clothes they can take (kept in the browser as `tripClothes`; laundry and Old are allowed). `tripOutfits` makes and scores every outfit from those alone with `scoreCombo`, leaving out today's weather, recent wear and Old. Claude checks the destination's weather and picks one per day by number, so it can't use anything else. If Claude fails or skips a day, `tripNext` fills in. A day shows its rendered picture only when the shoes match too.
+
 ## Rendered outfits (tab `#looks`)
 
 Docs in `data/users/local/looks/<id>`: `name`, `group` (Clubbing, Going out or Beach), `jacket` (drives the Jacket on/off buttons; Shirt on/off is worked out from the piece names by `isShirt`), `order`, `image` (asset), `cut` (the owner cut out, transparent webp), `itemIds`, `buy` and `other` (pieces by name), `tip`. Bought pieces are ticked in the profile's `bought` list. Tapping a piece in an outfit shows every outfit that uses it (`showLooksWith`); pieces without a closet id are matched by exact name, so spell them the same in every look. **Choose clothes** (`openWear`, on Today and Rendered outfits) picks several: any of the same kind, together with every other kind (`S.wear`, `fitsWear`). The app only shows them: the pictures were made outside it with FLUX.2 klein through mflux.
